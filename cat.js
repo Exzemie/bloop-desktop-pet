@@ -338,6 +338,21 @@
     for (let x = 5; x <= 18; x++) shadowCells.push([x, 23]);
 
     const acc = look && look.acc ? FX.pixelAcc(look.acc, 'eyes') : '';
+    // Shades are drawn by the screen itself: dark lenses hide the eyes whatever face they make,
+    // lit dots draw the frames, bridge, arms and a glint. X = frame, . = lens, o = outside.
+    const LENS = ['XXXXXXX', 'X.....X', 'X.....X', 'X.....X', 'X.....X', 'oX...Xo', 'ooXXXoo'];
+    const shadeLit = [];
+    EYE_X.forEach((x0) => {
+      LENS.forEach((row, r) => [...row].forEach((ch, c) => {
+        if (ch === 'o') return;
+        if (ch === 'X') shadeLit.push([x0 - 1 + c, EY + r]);
+      }));
+      shadeLit.push([x0 + 1, EY + 3], [x0 + 2, EY + 2], [x0 + 3, EY + 1]); // a short diagonal glint
+    });
+    shadeLit.push([EYE_X[0] + 6, EY], [EYE_X[1] - 2, EY], [0, EY], [1, EY], [GW - 2, EY], [GW - 1, EY]); // bridge and arms
+    // one solid dark shape per lens: separate dark dots would pick up the screen's glow between them
+    const lensBox = (x0) => `<rect x="${GX + x0 - 1}" y="${GY + EY}" width="7" height="7" rx="1.6" style="fill:var(--screen)"/>`;
+    const shades = look && look.acc === 'shades' ? EYE_X.map(lensBox).join('') + lit(shadeLit) : '';
 
     return [
       '<g class="shadow" style="opacity:.22">', pathEl(shadowCells, '#000'), '</g>',
@@ -360,6 +375,7 @@
           '<g class="e-angry">', lit(both('angry')), '</g>',
           '<g class="e-sad">', lit(both('sad')), '</g>',
           '<g class="e-heart">', lit(both('heart'), 'var(--red)'), '</g>',
+          shades,
         '</g>',
         '<g class="blush">', lit(BLUSH, 'var(--red)'), '</g>',
         '<g class="m-smile">', lit(MOUTH_SMILE), '</g>',
