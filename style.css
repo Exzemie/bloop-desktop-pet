@@ -567,7 +567,9 @@ body.peek #vis { display: none; }
 #pet[data-fam="smooth"] { filter: drop-shadow(0 0 .8px var(--bg)) drop-shadow(0 0 .8px var(--bg)); }
 /* pixel and dot-matrix versions sample the drawing on a grid, so thin lines get thicker to survive it */
 #pet[data-fam="smooth"][data-render="pixel"] .rfx :is(path, ellipse, circle, rect) { stroke-width: .7px !important; }
-#pet[data-fam="smooth"][data-render="dots"] .rfx :is(path, ellipse, circle, rect) { stroke-width: .95px !important; }
+#pet[data-fam="smooth"]:is([data-render="dots"], [data-render="ascii"]) .rfx :is(path, ellipse, circle, rect) { stroke-width: .95px !important; }
+/* ASCII grid looks: a halo in the look's own outline colour keeps the characters readable on any wallpaper */
+#pet[data-fam="pixel"][data-render="ascii"] { filter: drop-shadow(0 0 .7px var(--halo)) drop-shadow(0 0 .7px var(--halo)); }
 #pet[data-fam="smooth"][data-render] .rfx pattern :is(path, rect) { stroke-width: .25px !important; }
 #pet .pp, #pet .pq, #pet .ear { transform-box: fill-box; transform-origin: 50% 50%; }
 #pet .ear { transform-origin: 50% 100%; }

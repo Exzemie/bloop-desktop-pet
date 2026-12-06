@@ -139,7 +139,7 @@
   const dPath = (cells, d = DOT) => (SHAPE === 'pixel'
     ? cells.map(([c, r]) => { const h = d >= 0.4 ? 0.5 : d; return `M${c + 0.5 - h} ${r + 0.5 - h}h${2 * h}v${2 * h}h${-2 * h}z`; })
     : cells.map(([c, r]) => `M${c + 0.5 - d} ${r + 0.5}a${d} ${d} 0 1 0 ${2 * d} 0a${d} ${d} 0 1 0 ${-2 * d} 0z`)).join('');
-  const pathEl = (cells, fill, d) => (cells.length ? `<path d="${dPath(cells, d)}" style="fill:${fill}"/>` : '');
+  const pathEl = (cells, fill, d) => (SHAPE === 'ascii' ? FX.glyphs(cells, fill, d) : cells.length ? `<path d="${dPath(cells, d)}" style="fill:${fill}"/>` : '');
 
   function ringOf(cells) {
     const set = new Set(cells.map(([c, r]) => key(c, r)));
@@ -212,6 +212,8 @@
     if (SMOOTH.isSmooth(look.style)) {
       const px = varsFor({ style: 'cat', fur: look.fur, pattern: look.pattern, furColor: look.furColor, paintA: look.paintA, paintB: look.paintB });
       v = Object.assign(SMOOTH.paletteFor(look.style, look, px), { lit: '#ffffff' });
+      // ASCII line art tells body from lines by opacity (see smooth.js asciiFilter), so the body is drawn see-through
+      if (renderOf(look) === 'ascii') ['fur', 'furL', 'mouth'].forEach((k) => { v[k] = `color-mix(in srgb, ${v[k]} 45%, transparent)`; });
     } else v = varsFor(look);
     return '#pet{' + Object.keys(v).map((k) => `--${k}:${v[k]}`).join(';') + '}';
   }
@@ -366,7 +368,7 @@
         '<rect x=".9" y="4.9" width="22.2" height="7" rx="3.4" style="fill:#fff;opacity:.28"/>',
         '<rect x="1.45" y="5.45" width="21.1" height="15.1" rx="2.7" style="fill:#000;opacity:.2"/>',
         '<rect class="screen" x="1.75" y="5.75" width="20.5" height="14.5" rx="2.35" style="fill:var(--screen);stroke:#000;stroke-width:.35"/>',
-        SHAPE === 'pixel' ? '' : pathEl(unlit, 'var(--lit)', 0.17).replace('<path ', '<path class="grid" opacity="0.12" '),
+        SHAPE === 'pixel' ? '' : `<g class="grid" opacity="0.12">${pathEl(unlit, 'var(--lit)', 0.17)}</g>`,
         '<g class="glass">',
         '<g class="look">',
           '<g class="eyes">', lit(both('open')), '</g>',
@@ -399,19 +401,19 @@
     ].join('');
   }
 
-  // which ways a look can be drawn: the old pets are dots or pixels; the new smooth pets can also stay smooth
-  const RENDERS = ['smooth', 'pixel', 'dots'];
+  // which ways a look can be drawn: the old pets are dots, pixels or ASCII; the line-art pets can also stay line art
+  const RENDERS = ['smooth', 'pixel', 'dots', 'ascii'];
   function renderOf(look) {
     const sm = SMOOTH.isSmooth(look.style);
     const r = RENDERS.includes(look.render) ? look.render : '';
     if (sm) return r || 'smooth';
-    return r === 'pixel' ? 'pixel' : 'dots';
+    return r === 'pixel' || r === 'ascii' ? r : 'dots';
   }
-  const renderChoices = (style) => (SMOOTH.isSmooth(style) ? RENDERS : ['pixel', 'dots']);
+  const renderChoices = (style) => (SMOOTH.isSmooth(style) ? RENDERS : ['pixel', 'dots', 'ascii']);
 
   function markup(look) {
     const render = renderOf(look);
-    SHAPE = render === 'pixel' ? 'pixel' : 'dots';
+    SHAPE = render === 'pixel' || render === 'ascii' ? render : 'dots';
     FX.setShape(SHAPE);
     look = Object.assign({}, look, { render });
     if (SMOOTH.isSmooth(look.style)) return SMOOTH.markup(look);

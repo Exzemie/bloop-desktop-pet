@@ -12,7 +12,7 @@ console.log('syntax ok: ' + scripts.join(', '));
 
 const CAT = require(path.join(root, 'cat.js'));
 let drawn = 0;
-for (const render of ['smooth', 'pixel', 'dots']) {
+for (const render of ['smooth', 'pixel', 'dots', 'ascii']) {
   for (const style of CAT.STYLES) {
     const out = CAT.markup({ style, render, fur: 'white', pattern: 'solid' });
     if (typeof out !== 'string' || !out.length) throw new Error(`empty drawing for ${style} / ${render}`);

@@ -851,7 +851,7 @@ const HELP = [
   '/browser   ask me to open/read a page or search the web',
   '/paint   paint your own cat\'s markings on me  ·  /peek left · right · off   tuck into the screen edge',
   '/agent   make me react to Claude Code, Codex, Cursor and other coding agents',
-  '/render pixel · dots · line   draw the pet as square pixels, a dot-matrix, or (new pets) line art',
+  '/render pixel · dots · ascii · line   draw the pet as square pixels, a dot-matrix, text characters, or (new pets) line art',
   '/look cat · mono · eyes · blob · kitty · pup · bunny · fox · panda · penguin · frog · ghost',
   '/theme classic · paper · ember · tty',
   '/fur white · black · orange · gray · cream  ·  /pattern solid · tabby · calico · tuxedo · points   (cat and kitty and puppy)',
@@ -929,7 +929,7 @@ const COMMANDS = [
   ['pull', '<name>', 'download an AI model'],
   ['think', 'on · off', "show the model's reasoning"],
   ['look', '<name>', 'cat, mono, eyes, blob, kitty, pup, bunny, fox…'],
-  ['render', 'pixel · dots · line', 'how I am drawn'],
+  ['render', 'pixel · dots · ascii · line', 'how I am drawn'],
   ['theme', 'classic · paper · ember · tty · surprise', 'chat colors'],
   ['fur', '<color>', 'fur color preset'],
   ['pattern', '<name>', 'fur pattern'],
@@ -1323,10 +1323,10 @@ async function handleCommand(raw) {
       break;
     }
     case 'render': case 'mode': case 'draw': {
-      const alias = { matrix: 'dots', dot: 'dots', 'dot-matrix': 'dots', dotmatrix: 'dots', pixelated: 'pixel', pixels: 'pixel', square: 'pixel', squares: 'pixel', vector: 'smooth', line: 'smooth', lines: 'smooth', lineart: 'smooth', 'line-art': 'smooth' };
+      const alias = { matrix: 'dots', dot: 'dots', 'dot-matrix': 'dots', dotmatrix: 'dots', pixelated: 'pixel', pixels: 'pixel', square: 'pixel', squares: 'pixel', vector: 'smooth', line: 'smooth', lines: 'smooth', lineart: 'smooth', 'line-art': 'smooth', text: 'ascii', chars: 'ascii', characters: 'ascii' };
       const n = alias[arg.toLowerCase()] || arg.toLowerCase();
       const ok = window.CAT.renderChoices(appState.look.style);
-      if (!ok.includes(n)) { addMsg('pet', 'Drawn as: ' + ok.join(' · ') + '\nNow: ' + window.CAT.renderOf(appState.look) + '  (/render pixel, /render dots' + (ok.includes('smooth') ? ', /render smooth' : '') + ')'); break; }
+      if (!ok.includes(n)) { addMsg('pet', 'Drawn as: ' + ok.join(' · ') + '\nNow: ' + window.CAT.renderOf(appState.look) + '  (/render pixel, /render dots, /render ascii' + (ok.includes('smooth') ? ', /render smooth' : '') + ')'); break; }
       appState.look.render = n; save(); applyLook(); enter('happy', 1400);
       addMsg('pet', 'Now drawn as ' + RENDER_LABELS[n] + '.');
       break;
@@ -3069,7 +3069,7 @@ function setAcc(name) {
   applyLook();
   if (name) { enter('happy', 1600); chirp(); }
 }
-const RENDER_LABELS = { smooth: 'Line art', pixel: 'Pixelated (squares)', dots: 'Dot-matrix (dots)' };
+const RENDER_LABELS = { smooth: 'Line art', pixel: 'Pixelated (squares)', dots: 'Dot-matrix (dots)', ascii: 'ASCII (characters)' };
 const ACC_LINES = { party: 'Party time.', crown: 'Bow before me.', wizard: 'I am a wizard now.', bow: 'Do I look cute?', shades: 'Too cool for this desktop.', halo: 'I am an angel. Mostly.' };
 
 // ---------------------------------------------------------------------------

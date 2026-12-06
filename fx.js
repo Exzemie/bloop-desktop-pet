@@ -10,13 +10,22 @@
 (function (root) {
   const COLORS = { K: 'var(--ink)', R: 'var(--red)', W: '#ffffff', Y: '#ffd23f', B: '#4aa3ff', O: '#ff9d3c', G: '#5ccf6d', P: '#ff8fb0', C: '#cfcfcf' };
   const DOT = 0.45;
-  let SHAPE = 'dots'; // 'dots' = round dot-matrix, 'pixel' = square pixels
-  const setShape = (s) => { SHAPE = s === 'pixel' ? 'pixel' : 'dots'; };
+  let SHAPE = 'dots'; // 'dots' = round dot-matrix, 'pixel' = square pixels, 'ascii' = a character per cell
+  const setShape = (s) => { SHAPE = ['pixel', 'ascii'].includes(s) ? s : 'dots'; };
   const key = (c, r) => c + ',' + r;
   const dPath = (cells, d = DOT) => (SHAPE === 'pixel'
     ? cells.map(([c, r]) => { const h = d >= 0.4 ? 0.5 : d; return `M${c + 0.5 - h} ${r + 0.5 - h}h${2 * h}v${2 * h}h${-2 * h}z`; })
     : cells.map(([c, r]) => `M${c + 0.5 - d} ${r + 0.5}a${d} ${d} 0 1 0 ${2 * d} 0a${d} ${d} 0 1 0 ${-2 * d} 0z`)).join('');
-  const pathEl = (cells, fill, d) => (cells.length ? `<path d="${dPath(cells, d)}" style="fill:${fill}"/>` : '');
+  // ASCII: the character says which part a cell is, the colour stays the part's colour
+  const GLYPH = { 'var(--ink)': '#', 'var(--fur)': ':', 'var(--furL)': '.', 'var(--ear)': '*', 'var(--pA)': '%', 'var(--pB)': '&',
+    'var(--red)': '*', 'var(--nose)': '*', 'var(--lit)': '@', '#ffffff': 'o', '#fff': 'o', '#000': '_', 'var(--halo)': '' };
+  const glyphs = (cells, fill, d = DOT) => {
+    const ch = d < 0.35 ? '.' : (GLYPH[fill] ?? '=');
+    if (!ch || !cells.length) return '';
+    return `<g style="fill:${fill};font:700 1.15px ui-monospace,Consolas,monospace" text-anchor="middle">`
+      + cells.map(([c, r]) => `<text x="${c + 0.5}" y="${r + 0.86}">${ch}</text>`).join('') + '</g>';
+  };
+  const pathEl = (cells, fill, d) => (SHAPE === 'ascii' ? glyphs(cells, fill, d) : cells.length ? `<path d="${dPath(cells, d)}" style="fill:${fill}"/>` : '');
 
   function ringOf(cells) {
     const set = new Set(cells.map(([c, r]) => key(c, r)));
@@ -184,7 +193,7 @@
     }
   }
 
-  const api = { setShape, COLORS, PROP_NAMES, ACC_NAMES, propsMarkup, pixelAcc, smoothAcc, pixelGrid, ringOf, pathEl };
+  const api = { setShape, COLORS, PROP_NAMES, ACC_NAMES, propsMarkup, pixelAcc, smoothAcc, pixelGrid, ringOf, pathEl, glyphs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FX = api;
 })(typeof window !== 'undefined' ? window : globalThis);
