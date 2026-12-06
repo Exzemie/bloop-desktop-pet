@@ -461,6 +461,13 @@ ipcMain.handle('input:enable', (_e, on) => {
 // Local status endpoint for AI coding agents:  POST /working  /done  /idle
 // Bound to 127.0.0.1 only. Anything that can run `curl` on an event can use it.
 // ---------------------------------------------------------------------------
+// Follows Claude Code on its own by watching its session files (see agentwatch.js). Off until turned on in Settings.
+const agentWatch = require('./agentwatch')({ send: (s) => { if (win && !win.isDestroyed()) win.webContents.send('agent:status', s, 'claude'); } });
+ipcMain.handle('agent:watch', (_e, on) => {
+  if (on) agentWatch.start(); else agentWatch.stop();
+  return { ok: true, found: agentWatch.exists() };
+});
+
 function startAgentServer() {
   const srv = http.createServer((req, res) => {
     let p = '', agent = '';
@@ -474,7 +481,7 @@ function startAgentServer() {
     // Refusing it keeps random web pages from poking the pet through this port.
     if (req.headers.origin) { res.writeHead(403); return res.end(); }
     req.resume();
-    if (req.method === 'POST' && ['/working', '/done', '/idle'].includes(p)) {
+    if (req.method === 'POST' && ['/working', '/thinking', '/tool', '/writing', '/waiting', '/done', '/idle'].includes(p)) {
       if (win && !win.isDestroyed()) win.webContents.send('agent:status', p.slice(1), agent);
       res.writeHead(204);
       return res.end();
@@ -1318,4 +1325,4 @@ app.whenReady().then(() => {
 });
 app.on('second-instance', () => showWin());
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { globalShortcut.unregisterAll(); stopInput(); try { media.stop(); } catch { /* ignore */ } });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); stopInput(); agentWatch.stop(); try { media.stop(); } catch { /* ignore */ } });

@@ -140,10 +140,7 @@
     }
     if (name === 'bow') return pixelGrid(['RR.RR', 'RRYRR', 'RR.RR'], a.bow[0], a.bow[1], { mono });
     if (name === 'shades') {
-      if (!a.lens) { // OLED: two dark lenses over the eyes, rimmed in the screen colour
-        const lens = (x) => `<rect x="${x}" y="8.4" width="6.4" height="5.6" rx="1.7" style="fill:#000;stroke:var(--lit);stroke-width:.4"/><path d="M${x + 1} 9.6l1.8 0" style="stroke:var(--lit);stroke-width:.4;stroke-linecap:round;opacity:.8"/>`;
-        return lens(4.3) + lens(13.3) + '<path d="M10.7 9.8Q12 9.1 13.3 9.8" style="fill:none;stroke:var(--lit);stroke-width:.4"/>';
-      }
+      if (!a.lens) return ''; // OLED eyes draw their shades on the screen itself (cat.js markupEyes)
       const cells = [];
       a.lens.forEach(([x, y]) => { for (let r = 0; r < 3; r++) for (let c = 0; c < 5; c++) cells.push([x + c, y + r]); });
       for (let c = 0; c < a.bridge[2]; c++) cells.push([a.bridge[0] + c, a.bridge[1]]);
@@ -172,10 +169,16 @@
         return `<path d="M${x} ${y}L${x - 3} ${y - 1.8}L${x - 3} ${y + 1.8}z" style="fill:var(--red);${E}"/><path d="M${x} ${y}L${x + 3} ${y - 1.8}L${x + 3} ${y + 1.8}z" style="fill:var(--red);${E}"/><circle cx="${x}" cy="${y}" r=".9" style="fill:#ffd23f;${E}"/>`;
       }
       case 'shades': {
+        // wayfarer-style shades in the line-art colours: tinted lenses (a mix of the line and body colour, so they
+        // read on dark and light themes), a bold brow bar, short arms and a glint
         const [[x1, y1], [x2, y2]] = a.eyes;
-        const w = a.lens || 2.9, h = w * .78;
-        const lens = (x, y) => `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${h * .42}" style="fill:#16161a;stroke:#000;stroke-width:.3"/><path d="M${x - w / 2 + .5} ${y - h / 2 + .6}l.9 -.0" style="stroke:#fff;stroke-width:.4;stroke-linecap:round;opacity:.7"/>`;
-        return lens(x1, y1) + lens(x2, y2) + `<path d="M${x1 + w / 2} ${y1}Q12 ${y1 - .8} ${x2 - w / 2} ${y2}" style="fill:none;stroke:#16161a;stroke-width:.5"/>`;
+        const W = (a.lens || 2.9) * 1.3, H = W * .7;
+        const L = 'stroke:var(--edge,#000);stroke-linecap:round;stroke-linejoin:round;fill:none';
+        const lens = (x, y) => `<path d="M${x - W / 2} ${y - H / 2}H${x + W / 2}V${y + H * .08}Q${x + W / 2} ${y + H / 2} ${x + W * .18} ${y + H / 2}H${x - W * .18}Q${x - W / 2} ${y + H / 2} ${x - W / 2} ${y + H * .08}z" style="fill:color-mix(in srgb, var(--edge,#000) 45%, var(--fur,#16161a));${L.replace(';fill:none', '')};stroke-width:.5"/>`
+          + `<path d="M${x - W * .3} ${y + H * .05}l${W * .2} ${-H * .3}M${x - W * .08} ${y + H * .12}l${W * .1} ${-H * .16}" style="${L};stroke:var(--fur,#fff);stroke-width:.35;opacity:.9"/>`;
+        return lens(x1, y1) + lens(x2, y2)
+          + `<path d="M${x1 + W / 2} ${y1 - H * .38}Q12 ${y1 - H * .62} ${x2 - W / 2} ${y2 - H * .38}" style="${L};stroke-width:.6"/>`
+          + `<path d="M${x1 - W / 2} ${y1 - H * .4}l-1.1 -.25M${x2 + W / 2} ${y2 - H * .4}l1.1 -.25" style="${L};stroke-width:.5"/>`;
       }
       default: return '';
     }

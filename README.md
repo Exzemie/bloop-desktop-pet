@@ -5,7 +5,7 @@ your scrolling. It naps when you leave, keeps your time, and has an **AI brain**
 free and private on your own computer, or plugged into a cloud AI such as Claude, OpenAI or Gemini.
 
 Twelve looks: three dot-matrix ones (a color **cat**, a white-on-black **mono** cat, and an **OLED eyes** face) and
-nine smooth pets (**blob, kitty, pup, bunny, fox, panda, penguin, frog, ghost**). Everything is drawn in code and
+nine line-art pets (**blob, kitty, pup, bunny, fox, panda, penguin, frog, ghost**) drawn in the app's own colours. Everything is drawn in code and
 customizable.
 
 **Contents:** [Install](#install) · [First run](#first-run) · [Settings](#make-it-yours-settings) ·
@@ -57,7 +57,7 @@ Click Bloop to open chat, then press **SET** at the top (or type `/settings`, or
 |-|-|
 |**AI brain**|Local or cloud provider, API key, model, thinking effort or creativity, reply length, personality, reply style, custom instructions, memory, cloud safety and a daily limit|
 |**Body**|Size (50 to 200%), opacity, walking speed|
-|**Look and color**|Look (twelve of them), drawn as pixel / dots / smooth, theme (Classic, Paper, Ember, TTY), pattern, fur or casing color (any color), dot color (eyes and mono), accent color|
+|**Look and color**|Look (twelve of them), drawn as pixel / dots / line art, theme (Classic, Paper, Ember, TTY), pattern, fur or casing color (any color), dot color (eyes and mono), accent color|
 |**Behavior**|Wander, random antics, AI thoughts, react to typing and scrolling, listen to music, peek mode, nap when you're away, hunger and mood|
 |**Care**|Stretch and water reminders, your name|
 |**Computer control**|What the AI may do on your computer, and how often it must ask|
@@ -78,7 +78,7 @@ Everything is saved. There's also a **tray icon** (Show/hide, Bring to front, Se
 |Wandering|Walks, runs, dances, jumps, spins, stretches, naps|
 |Antics|Yawns, scratches, sneezes, reads a book, sips coffee, chases a butterfly, plays with a ball, waves when your cursor first visits|
 |Random thoughts|Every few minutes: a joke, fact, tiny challenge. Written by the AI when it's available|
-|Thinking|Shows a thinking face while the AI answers or while your coding agent works|
+|Thinking|Shows a thinking face while the AI answers. With [Follow Claude Code](#make-it-react-to-your-ai-coding-agent-optional) on, it also thinks, reads, kneads and hops along with Claude Code|
 |Peek mode|Tucks half off the right or left edge of the screen (`/peek left`), and steps out only for reminders and timers|
 
 ## Your cat's pattern
@@ -102,7 +102,7 @@ Painted patterns apply to the pixel cat; the built-in patterns also work on kitt
 |`/trick <name>`|wave, bow, backflip, roll, beg, peekaboo, yawn, sneeze, hiccup, read, coffee, butterfly, disco, scratch, groom, hug…|
 |`/wear <item>`|party, crown, wizard, bow, shades, halo, or `off`|
 |`/look <name>`|cat, mono, eyes, blob, kitty, pup, bunny, fox, panda, penguin, frog, ghost|
-|`/render pixel\|dots\|smooth`|All twelve looks can be drawn as square pixels or a dot-matrix; the nine new pets also have smooth|
+|`/render pixel\|dots\|line`|All twelve looks can be drawn as square pixels or a dot-matrix; the nine new pets are line art by default. Their lines, body and accent follow the theme (try Paper for a light version), and a fur colour tints the lines|
 |`/rps` `/guess` `/fortune`|Rock paper scissors, number guessing, fortune cookie|
 
 ## Listening to music
@@ -222,7 +222,7 @@ automatic fallback to another Claude model if one declines a request. Claude ign
 |`/model` `/pull <name>` `/think on\|off`|See, switch, or download AI models; show reasoning|
 |`/listen` `/listen mic` `/listen off`|Music listening|
 |`/input on\|off`|Typing and scroll reactions; `/input` shows status|
-|`/look <name>` `/render pixel\|dots\|smooth`|Switch look and drawing style|
+|`/look <name>` `/render pixel\|dots\|line`|Switch look and drawing style|
 |`/paint`|Paint your own cat's markings|
 |`/peek` `/peek left\|right\|off`|Peek mode|
 |`/agent` `/agent claude\|codex\|cursor\|other\|test`|Coding-agent reactions: status, setup snippets, a demo|
@@ -342,6 +342,7 @@ a vault containing secrets you do not want the local model to read.
 * Clipboard: read only when you run `/clip`, choose the menu item, or (with computer control on) approve the AI
   reading it. The **Copy** button on a code block writes only that code.
 * Updates: only the latest release number is fetched from api.github.com, at most once a day (turn off in Settings).
+* Follow Claude Code (off by default): Bloop looks only at the newest entry of Claude Code's own session files in `~/.claude/projects`, to tell what kind of step it is on. It reads no conversation text, keeps nothing, and sends nothing anywhere.
 * Bloop opens one local-only port (47321) for the optional coding-agent pings, and talks to Ollama on your own
   machine. Requests to that port from web pages are refused.
 * Your settings live in a small `state.json` in the app's data folder. It is written atomically with a rolling backup,
@@ -349,13 +350,37 @@ a vault containing secrets you do not want the local model to read.
 
 ## Make it react to your AI coding agent (optional)
 
+### Claude Code: no setup
+
+Type `/agent watch on` (or turn on **Follow Claude Code** in Settings). Bloop then reacts to what Claude Code is doing:
+
+| Claude Code is… | Bloop |
+|-|-|
+|thinking (your prompt or a tool result just came in)|puts on its thinking face|
+|running a tool (reading, editing, a command)|reads a book|
+|writing part of its reply|kneads, eyes closed|
+|finished|hops and says "Claude Code is done" (with how long it took, if long)|
+
+It works for the CLI, the desktop app's Code tab and the editor extensions, because they all write the same session
+files. It does not work for the Claude chat tab (nothing on disk to watch), and it cannot tell that Claude Code is
+waiting for your approval (the file simply stops). Only the kind of step is read, never what it says. `/agent test`
+plays every reaction.
+
+### Other agents, or to know when Claude Code needs you
+
 Bloop listens on `127.0.0.1:47321` (local only). Send it a POST and it reacts:
 
 ```bash
-curl -s -X POST "http://127.0.0.1:47321/working?agent=claude"    # thinking face
-curl -s -X POST "http://127.0.0.1:47321/done?agent=claude"       # hops and says "Claude Code is done"
-curl -s -X POST "http://127.0.0.1:47321/idle?agent=claude"       # back to normal
+curl -s -X POST "http://127.0.0.1:47321/working?agent=myagent"    # busy (thinking face)
+curl -s -X POST "http://127.0.0.1:47321/thinking?agent=myagent"   # thinking
+curl -s -X POST "http://127.0.0.1:47321/tool?agent=myagent"       # running a tool (reads)
+curl -s -X POST "http://127.0.0.1:47321/writing?agent=myagent"    # writing its reply (kneads)
+curl -s -X POST "http://127.0.0.1:47321/waiting?agent=myagent"    # needs you (asks for attention, notifies)
+curl -s -X POST "http://127.0.0.1:47321/done?agent=myagent"       # finished (hops)
+curl -s -X POST "http://127.0.0.1:47321/idle?agent=myagent"       # back to normal
 ```
+
+Only `working` and `done` are needed; the others just make the reaction match.
 
 `?agent=` is optional. With it, Bloop says which agent finished and how long it took, and if several are working
 it keeps thinking until the last one is done.
@@ -363,16 +388,9 @@ it keeps thinking until the last one is done.
 **The quick way:** type `/agent claude`, `/agent codex`, `/agent cursor` or `/agent other` in Bloop and copy the
 snippet it gives you. `/agent` shows who is working and the last ping; `/agent test` shows the reaction.
 
-Claude Code, for example, uses hooks in `~/.claude/settings.json`:
-
-```json
-{
-  "hooks": {
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "curl -s -X POST \"http://127.0.0.1:47321/working?agent=claude\"" }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "curl -s -X POST \"http://127.0.0.1:47321/done?agent=claude\"" }] }]
-  }
-}
-```
+`/agent claude` prints the hooks for Claude Code (`UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop`).
+You do not need them if Follow Claude Code is on; they add the one thing it cannot see, the moment Claude Code is
+waiting for your approval.
 
 Hook formats differ between tools and change between versions, so check the tool's own docs if Bloop does not react.
 
@@ -405,9 +423,9 @@ Bloop also mentions a new version once (Settings > Check for updates daily).
 |`providers.js`|Every AI brain (Ollama, LM Studio, Claude via the Anthropic SDK, OpenAI-compatible clouds), API keys, usage|
 |`control.js`|Computer control and its permission checks|
 |`renderer.js`|Behavior, chat, commands, settings, music, care|
-|`cat.js` `smooth.js` `fx.js`|The looks: every pet is drawn from small grids of dots or vector shapes|
+|`cat.js` `smooth.js` `fx.js`|The looks: every pet is drawn from small grids of dots or as vector line art|
 |`md.js`|The small, safe formatter for AI replies|
-|`media.js` `updater.js`|Media-session controls; `/update`|
+|`media.js` `updater.js` `agentwatch.js`|Media-session controls; `/update`; following Claude Code through its session files|
 |`style.css`|Themes (variables at the top) and all animation|
 
 * **Personality:** `buildSystem()` in `renderer.js`

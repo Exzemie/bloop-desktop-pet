@@ -27,7 +27,7 @@ const DEFAULTS = {
   look: { style: 'cat', fur: 'white', pattern: 'solid', furColor: '', lit: '', acc: '', render: '', paint: {}, paintA: '', paintB: '' },
   care: { hunger: 25, affection: 60, bond: 0, fed: 0, last: 0 },
   settings: {
-    wander: true, aiThoughts: true, inputReactions: false, peek: false, peekSide: 'right', stretchEvery: 45, waterEvery: 60, sound: true,
+    wander: true, aiThoughts: true, inputReactions: false, watchAgents: false, peek: false, peekSide: 'right', stretchEvery: 45, waterEvery: 60, sound: true,
     aiStyle: 'balanced', aiPersona: 'friendly', aiCustom: '', aiMemory: 16, aiThoughtsCloud: false, aiFallbackLocal: false,
     showThinking: false, updateCheck: true, visScale: 1, antics: true, care: true, mediaControls: true, mediaTime: true, mediaVolume: true, scale: 1, opacity: 1, speed: 1, volume: 0.6, alwaysOnTop: true, listen: false, listenMode: 'system', idleSleep: 5,
   },
@@ -851,7 +851,7 @@ const HELP = [
   '/browser   ask me to open/read a page or search the web',
   '/paint   paint your own cat\'s markings on me  ·  /peek left · right · off   tuck into the screen edge',
   '/agent   make me react to Claude Code, Codex, Cursor and other coding agents',
-  '/render pixel · dots · smooth   draw the pet as square pixels, a dot-matrix, or (new pets) smooth',
+  '/render pixel · dots · line   draw the pet as square pixels, a dot-matrix, or (new pets) line art',
   '/look cat · mono · eyes · blob · kitty · pup · bunny · fox · panda · penguin · frog · ghost',
   '/theme classic · paper · ember · tty',
   '/fur white · black · orange · gray · cream  ·  /pattern solid · tabby · calico · tuxedo · points   (cat and kitty and puppy)',
@@ -917,7 +917,7 @@ const COMMANDS = [
   ['pomo', '[focus] [break] · pause · resume · status · stop', 'pomodoro loop (25 / 5)'],
   ['peek', 'left · right · off', 'tuck into the screen edge'],
   ['paint', '', 'paint your own cat\'s markings'],
-  ['agent', 'claude · codex · cursor · other · test', 'react to your AI coding agent'],
+  ['agent', 'watch on · off · claude · codex · cursor · other · test', 'react to Claude Code and other agents'],
   ['pin', '<note>', 'pin a note above my head'],
   ['unpin', '', 'remove the pinned note'],
   ['clip', '[what to do]', 'ask about what you just copied'],
@@ -929,7 +929,7 @@ const COMMANDS = [
   ['pull', '<name>', 'download an AI model'],
   ['think', 'on · off', "show the model's reasoning"],
   ['look', '<name>', 'cat, mono, eyes, blob, kitty, pup, bunny, fox…'],
-  ['render', 'pixel · dots · smooth', 'how I am drawn'],
+  ['render', 'pixel · dots · line', 'how I am drawn'],
   ['theme', 'classic · paper · ember · tty · surprise', 'chat colors'],
   ['fur', '<color>', 'fur color preset'],
   ['pattern', '<name>', 'fur pattern'],
@@ -1323,7 +1323,7 @@ async function handleCommand(raw) {
       break;
     }
     case 'render': case 'mode': case 'draw': {
-      const alias = { matrix: 'dots', dot: 'dots', 'dot-matrix': 'dots', dotmatrix: 'dots', pixelated: 'pixel', pixels: 'pixel', square: 'pixel', squares: 'pixel', vector: 'smooth' };
+      const alias = { matrix: 'dots', dot: 'dots', 'dot-matrix': 'dots', dotmatrix: 'dots', pixelated: 'pixel', pixels: 'pixel', square: 'pixel', squares: 'pixel', vector: 'smooth', line: 'smooth', lines: 'smooth', lineart: 'smooth', 'line-art': 'smooth' };
       const n = alias[arg.toLowerCase()] || arg.toLowerCase();
       const ok = window.CAT.renderChoices(appState.look.style);
       if (!ok.includes(n)) { addMsg('pet', 'Drawn as: ' + ok.join(' · ') + '\nNow: ' + window.CAT.renderOf(appState.look) + '  (/render pixel, /render dots' + (ok.includes('smooth') ? ', /render smooth' : '') + ')'); break; }
@@ -1343,7 +1343,7 @@ async function handleCommand(raw) {
       addMsg('pet', 'Look: ' + (window.CAT.LOOK_LABELS[pickd] || pickd) + '.');
       break;
     }
-    case 'agent': case 'agents': agentCommand(arg); break;
+    case 'agent': case 'agents': await agentCommand(arg); break;
     case 'ai': case 'brain': case 'provider': await aiCommand(arg); break;
     case 'usage': addMsg('pet', usageReport(await window.pet.ai.config())); break;
     case 'paint': case 'painter': openPainter(); addMsg('sys', 'Pattern painter opened'); break;
@@ -2019,6 +2019,8 @@ async function renderSettings() {
   toggle('Show AI reasoning in chat', () => !!S.showThinking, (v) => { S.showThinking = v; });
   note('Shows the model\'s thinking above its answer (click it to fold). Only reasoning models such as qwen3 or deepseek-r1 have any; it also makes replies slower.');
   toggle('React to typing and scrolling', () => S.inputReactions, (v) => setInputReactions(v));
+  toggle('Follow Claude Code (thinking, tools, writing, done)', () => !!S.watchAgents, (v) => setAgentWatch(v));
+  note('Watches Claude Code\'s own session files for what kind of step it is on. Nothing is read, kept or sent. Covers the CLI, the desktop Code tab and editor extensions.');
   note('Notices that you type or scroll, never what. ' + (inputStats.hook ? 'Listener running.' : 'Needs the optional input listener.'));
   toggle('Listen to music', () => S.listen && music.on, () => toggleListen());
   select('Listen using', [['system', 'System'], ['mic', 'Mic']], () => S.listenMode || 'system', (v) => { S.listenMode = v; if (music.on) startMusic(v); });
@@ -2708,51 +2710,85 @@ const AGENT_LABELS = {
 };
 const agentName = (a) => AGENT_LABELS[a] || (a ? a.charAt(0).toUpperCase() + a.slice(1) : '');
 const workingAgents = new Map(); // name -> when it started
+// What the pet does for each thing an agent can be doing: thinks, reads while a tool runs, kneads while it writes,
+// begs for attention when it needs you. (working = "busy, not sure how": the plain thinking face.)
+const AGENT_REACT = { working: 'think', thinking: 'think', tool: 'read', writing: 'knead', waiting: 'beg' };
 let lastAgentPing = null;
 let agentTimer = null;
+const lastDone = {};
 function onAgentStatus(s, agent) {
   const who = agent || 'agent';
+  const was = lastAgentPing && lastAgentPing.agent === who ? lastAgentPing.status : '';
+  if (s === 'done' && Date.now() - (lastDone[who] || 0) < 4000) return; // a hook and the watcher can both report the same finish
+  if (s === 'done') lastDone[who] = Date.now();
   lastAgentPing = { status: s, agent: who, at: Date.now() };
   clearTimeout(agentTimer);
-  if (s === 'working') {
+  if (AGENT_REACT[s]) {
     if (!workingAgents.has(who)) workingAgents.set(who, Date.now());
-    if (state !== 'drag') enter('think', 600000);
+    if (state !== 'drag') enter(AGENT_REACT[s], 600000);
+    if (s === 'waiting' && was !== 'waiting') {
+      const t = `${nm()}${agentName(agent) || 'your agent'} needs you.`;
+      peekOut(8000); chirp(); say(t, 8000); notify(t);
+    }
   } else {
     const since = workingAgents.get(who);
     workingAgents.delete(who);
     if (s === 'done') {
       const took = since ? Date.now() - since : 0;
       announce(`${nm()}${agentName(agent) || 'your agent'} is done${took > 20000 ? ' (' + fmtDuration(took) + ')' : ''}.`, 1800);
-      if (workingAgents.size) setTimeout(() => { if (workingAgents.size && state !== 'drag' && !chatOpen) enter('think', 600000); }, 1900);
-    } else if (!workingAgents.size && state === 'think' && !busy) {
+      if (workingAgents.size) setTimeout(() => { if (workingAgents.size && state !== 'drag' && !chatOpen) enter('think', 600000); }, 1900); // the watcher then sets the right face again
+    } else if (!workingAgents.size && ['think', 'read', 'knead', 'beg'].includes(state) && !busy) {
       enter('idle', 500);
     }
   }
   // an agent that never reports back should not leave the thinking face on forever
-  if (workingAgents.size) agentTimer = setTimeout(() => { workingAgents.clear(); if (state === 'think' && !busy) enter('idle', 500); }, 600000);
+  if (workingAgents.size) agentTimer = setTimeout(() => { workingAgents.clear(); if (['think', 'read', 'knead', 'beg'].includes(state) && !busy) enter('idle', 500); }, 600000);
 }
 window.pet.onAgentStatus(onAgentStatus);
 
 const AGENT_URL = 'http://127.0.0.1:47321';
 const AGENT_SETUP = {
   claude: () => 'Claude Code: add this to ~/.claude/settings.json (or .claude/settings.json in a project).\n\n```json\n' + JSON.stringify({ hooks: {
-    UserPromptSubmit: [{ hooks: [{ type: 'command', command: `curl -s -X POST "${AGENT_URL}/working?agent=claude"` }] }],
+    UserPromptSubmit: [{ hooks: [{ type: 'command', command: `curl -s -X POST "${AGENT_URL}/thinking?agent=claude"` }] }],
+    PreToolUse: [{ hooks: [{ type: 'command', command: `curl -s -X POST "${AGENT_URL}/tool?agent=claude"` }] }],
+    PostToolUse: [{ hooks: [{ type: 'command', command: `curl -s -X POST "${AGENT_URL}/thinking?agent=claude"` }] }],
+    Notification: [{ hooks: [{ type: 'command', command: `curl -s -X POST "${AGENT_URL}/waiting?agent=claude"` }] }],
     Stop: [{ hooks: [{ type: 'command', command: `curl -s -X POST "${AGENT_URL}/done?agent=claude"` }] }],
-  } }, null, 2) + '\n```',
+  } }, null, 2) + '\n```\nYou do not need these for Claude Code itself: /agent watch on follows it with no setup. These add one thing the watcher cannot see, the moment it is waiting for your approval.',
   codex: () => 'Codex CLI: add this line to ~/.codex/config.toml. It runs when a turn finishes.\n\n```toml\nnotify = ["curl", "-s", "-X", "POST", "' + AGENT_URL + '/done?agent=codex"]\n```',
   cursor: () => 'Cursor: put this in ~/.cursor/hooks.json.\n\n```json\n' + JSON.stringify({ version: 1, hooks: {
     beforeSubmitPrompt: [{ command: `curl -s -X POST "${AGENT_URL}/working?agent=cursor"` }],
     stop: [{ command: `curl -s -X POST "${AGENT_URL}/done?agent=cursor"` }],
   } }, null, 2) + '\n```',
-  other: () => 'Any tool that can run a command when it starts or finishes can use these (swap in its own name):\n\n```bash\ncurl -s -X POST "' + AGENT_URL + '/working?agent=myagent"\ncurl -s -X POST "' + AGENT_URL + '/done?agent=myagent"\ncurl -s -X POST "' + AGENT_URL + '/idle?agent=myagent"\n```\nIn Windows PowerShell, write curl.exe instead of curl.',
+  other: () => 'Any tool that can run a command when it starts or finishes can use these (swap in its own name). Only working and done are needed; the rest make my reaction match what it is doing:\n\n```bash\ncurl -s -X POST "' + AGENT_URL + '/working?agent=myagent"   # busy (thinking face)\ncurl -s -X POST "' + AGENT_URL + '/thinking?agent=myagent"  # thinking\ncurl -s -X POST "' + AGENT_URL + '/tool?agent=myagent"      # running a tool (I read)\ncurl -s -X POST "' + AGENT_URL + '/writing?agent=myagent"   # writing its reply (I knead)\ncurl -s -X POST "' + AGENT_URL + '/waiting?agent=myagent"   # needs you (I ask for attention)\ncurl -s -X POST "' + AGENT_URL + '/done?agent=myagent"      # finished (I hop)\ncurl -s -X POST "' + AGENT_URL + '/idle?agent=myagent"      # back to normal\n```\nIn Windows PowerShell, write curl.exe instead of curl.',
 };
 function addRich(text) { const el = addMsg('pet', ''); window.MD.render(el, text); scrollDown(); return el; }
-function agentCommand(arg) {
+// Settings > Behavior > Follow Claude Code, /agent watch on|off: main.js watches Claude Code's session files and pings
+// this same handler (agentwatch.js). Nothing is kept or sent anywhere.
+async function setAgentWatch(on) {
+  appState.settings.watchAgents = on;
+  save();
+  const r = await window.pet.agentWatch(on);
+  return r;
+}
+async function agentCommand(arg) {
   const a = arg.toLowerCase();
   if (a === 'test') {
-    addMsg('pet', 'Pretending an agent is working. Watch me: I think for 3 seconds, then hop.');
-    onAgentStatus('working', 'test');
-    setTimeout(() => onAgentStatus('done', 'test'), 3000);
+    addMsg('pet', 'Pretending an agent works through every step. Watch me: thinking, using a tool, writing, asking for you, then done.');
+    const steps = ['thinking', 'tool', 'writing', 'waiting'];
+    steps.forEach((s, i) => setTimeout(() => onAgentStatus(s, 'test'), i * 2500));
+    setTimeout(() => onAgentStatus('done', 'test'), steps.length * 2500);
+    return;
+  }
+  if (/^watch\b/.test(a)) {
+    const on = !/\b(off|no|stop)\b/.test(a);
+    if (!/\b(on|off|yes|no|stop)\b/.test(a) && a !== 'watch') { addMsg('pet', 'Try: /agent watch on  ·  /agent watch off'); return; }
+    const r = await setAgentWatch(on);
+    addMsg('pet', on
+      ? (r.found
+        ? 'Now following Claude Code. I look only at what kind of step it is on, never at what it says, and I keep and send nothing. It works for the CLI, the desktop app\'s Code tab and the editor extensions, not for the Claude chat tab.\nThinking: I think. Running a tool: I read. Writing its reply: I knead. Finished: I hop. /agent test shows each.'
+        : 'Watching is on, but I cannot find Claude Code\'s session folder (~/.claude/projects) yet. I will pick it up once Claude Code has run.')
+      : 'Stopped following Claude Code.');
     return;
   }
   const key = { 'claude-code': 'claude', claudecode: 'claude', generic: 'other', curl: 'other', custom: 'other' }[a] || a;
@@ -2762,12 +2798,14 @@ function agentCommand(arg) {
   }
   const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 90 ? s + 's ago' : Math.round(s / 60) + ' min ago'; };
   addMsg('pet', [
-    'I put on a thinking face while your AI coding agent works, and hop and call out when it finishes.',
+    'I react to what your AI coding agent is doing: I think while it thinks, read while it runs a tool, knead while it writes, and hop when it finishes.',
+    'Following Claude Code on its own: ' + (appState.settings.watchAgents ? 'ON' : 'off  (turn it on with /agent watch on)'),
     '',
     'Working now: ' + (workingAgents.size ? [...workingAgents.keys()].map((k) => agentName(k === 'agent' ? '' : k) || 'an agent').join(', ') : 'nobody'),
     'Last ping: ' + (lastAgentPing ? `${lastAgentPing.status} from ${agentName(lastAgentPing.agent === 'agent' ? '' : lastAgentPing.agent) || 'an agent'}, ${ago(lastAgentPing.at)}` : 'none yet'),
     '',
-    'Set one up:  /agent claude  ·  /agent codex  ·  /agent cursor  ·  /agent other',
+    'Claude Code: /agent watch on, no setup needed.',
+    'Other tools, or to know when it needs you:  /agent claude  ·  /agent codex  ·  /agent cursor  ·  /agent other',
     'Try it:  /agent test',
   ].join('\n'));
 }
@@ -3031,7 +3069,7 @@ function setAcc(name) {
   applyLook();
   if (name) { enter('happy', 1600); chirp(); }
 }
-const RENDER_LABELS = { smooth: 'Smooth', pixel: 'Pixelated (squares)', dots: 'Dot-matrix (dots)' };
+const RENDER_LABELS = { smooth: 'Line art', pixel: 'Pixelated (squares)', dots: 'Dot-matrix (dots)' };
 const ACC_LINES = { party: 'Party time.', crown: 'Bow before me.', wizard: 'I am a wizard now.', bow: 'Do I look cute?', shades: 'Too cool for this desktop.', halo: 'I am an angel. Mostly.' };
 
 // ---------------------------------------------------------------------------
@@ -3072,6 +3110,7 @@ const ACC_LINES = { party: 'Party time.', crown: 'Bow before me.', wizard: 'I am
   window.pet.setIgnore(true);
   flip();
   resetNudges();
+  if (appState.settings.watchAgents) window.pet.agentWatch(true);
   if (appState.settings.inputReactions) {
     const r = await window.pet.input.enable(true);
     inputStats.hook = !!r.ok;

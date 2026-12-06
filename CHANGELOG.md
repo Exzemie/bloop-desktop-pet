@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- **Bloop follows Claude Code, no setup.** `/agent watch on` (or Settings > Follow Claude Code) makes Bloop react to what Claude Code is doing: it thinks while Claude Code thinks, reads a book while a tool runs, kneads while it writes its reply, and hops when it finishes. It works for the CLI, the desktop app's Code tab and the editor extensions, by looking only at the kind of the newest entry in Claude Code's own session files (never the text, nothing kept or sent). Off by default. It cannot see the Claude chat tab, or when Claude Code is waiting for approval.
+- **More agent states for hooks:** the pet endpoint now also takes `/thinking`, `/tool`, `/writing` and `/waiting` (Bloop asks for attention and sends a notification: "Claude Code needs you"). `/agent claude` prints hooks for all of them, and `/agent test` plays every reaction. A hook and the watcher reporting the same finish no longer announce it twice.
+- **Line-art pets.** The nine smooth pets (blob, kitty, pup, bunny, fox, panda, penguin, frog, ghost) are redrawn as minimal line art in the app's own colours: a body in the theme background, lines in the theme text colour, and the accent for noses, blush, tongues and hearts. Dark markings (panda patches, fox socks, a penguin's back, cat patterns) are hatched, and whiskers, fur marks, toe lines and a pup's collar tag keep the detail. They follow the theme (Paper gives a light version, TTY green), a fur colour tints the lines, and every animation, expression and accessory still works. The draw style is now called Line art (`/render line`); pixel and dot-matrix versions thicken the lines so they survive the grid.
+
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.
 - Added user-managed app allowlist and confirmation before every app launch.

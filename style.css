@@ -17,7 +17,7 @@ body[data-theme="tty"] {
 /* the cat's LED / nose / hearts follow the theme accent */
 #pet { --red: var(--accent); --nose: var(--accent); }
 /* TTY: phosphor cat */
-body[data-theme="tty"] #pet:not(.s-overheat) {
+body[data-theme="tty"] #pet:not([data-fam="smooth"]):not(.s-overheat) {
   --fur: #0c3d1b; --furL: #145c2a; --ear: #33ff66; --pA: #145c2a; --pB: #145c2a; --ink: #33ff66; --halo: #000;
   --lit: #33ff66; --screen: #000;
 }
@@ -562,9 +562,13 @@ body.peek #vis { display: none; }
 #pet { --ease: steps(1); --lk: 1; --edge: #222; }
 #pet[data-fam="smooth"] { --ease: ease-in-out; --lk: .9; }
 #pet[data-style="eyes"] { --lk: 2; }
-body[data-theme="tty"] #pet[data-fam="smooth"]:not(.s-overheat) {
-  --fur: initial; --furL: initial; --ear: initial; --pA: initial; --pB: initial; --ink: initial; --halo: initial; --lit: initial; --screen: initial;
-}
+/* line-art pets take their colours from the theme (smooth.js); a thin halo in the theme background keeps
+   light lines that stick out past the body (whiskers, tails, zzz) readable on any wallpaper */
+#pet[data-fam="smooth"] { filter: drop-shadow(0 0 .8px var(--bg)) drop-shadow(0 0 .8px var(--bg)); }
+/* pixel and dot-matrix versions sample the drawing on a grid, so thin lines get thicker to survive it */
+#pet[data-fam="smooth"][data-render="pixel"] .rfx :is(path, ellipse, circle, rect) { stroke-width: .7px !important; }
+#pet[data-fam="smooth"][data-render="dots"] .rfx :is(path, ellipse, circle, rect) { stroke-width: .95px !important; }
+#pet[data-fam="smooth"][data-render] .rfx pattern :is(path, rect) { stroke-width: .25px !important; }
 #pet .pp, #pet .pq, #pet .ear { transform-box: fill-box; transform-origin: 50% 50%; }
 #pet .ear { transform-origin: 50% 100%; }
 #pet[data-style="pup"] .ear { transform-origin: 50% 0%; }
