@@ -102,7 +102,7 @@ Painted patterns apply to the pixel cat; the built-in patterns also work on kitt
 |`/trick <name>`|wave, bow, backflip, roll, beg, peekaboo, yawn, sneeze, hiccup, read, coffee, butterfly, disco, scratch, groom, hug…|
 |`/wear <item>`|party, crown, wizard, bow, shades, halo, or `off`|
 |`/look <name>`|cat, mono, eyes, blob, kitty, pup, bunny, fox, panda, penguin, frog, ghost|
-|`/render pixel\|dots\|line`|All twelve looks can be drawn as square pixels or a dot-matrix; the nine new pets are line art by default. Their lines, body and accent follow the theme (try Paper for a light version), and a fur colour tints the lines|
+|`/render pixel\|dots\|ascii\|line`|All twelve looks can be drawn as square pixels, a dot-matrix or ASCII characters; the nine new pets are line art by default. Their lines, body and accent follow the theme (try Paper for a light version), and a fur colour tints the lines|
 |`/rps` `/guess` `/fortune`|Rock paper scissors, number guessing, fortune cookie|
 
 ## Listening to music
@@ -222,7 +222,7 @@ automatic fallback to another Claude model if one declines a request. Claude ign
 |`/model` `/pull <name>` `/think on\|off`|See, switch, or download AI models; show reasoning|
 |`/listen` `/listen mic` `/listen off`|Music listening|
 |`/input on\|off`|Typing and scroll reactions; `/input` shows status|
-|`/look <name>` `/render pixel\|dots\|line`|Switch look and drawing style|
+|`/look <name>` `/render pixel\|dots\|ascii\|line`|Switch look and drawing style|
 |`/paint`|Paint your own cat's markings|
 |`/peek` `/peek left\|right\|off`|Peek mode|
 |`/agent` `/agent claude\|codex\|cursor\|other\|test`|Coding-agent reactions: status, setup snippets, a demo|

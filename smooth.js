@@ -367,6 +367,27 @@
       + '</defs>';
   }
 
+  // ASCII: the same one-sample-per-cell grid, then every cell is drawn as a character in its sampled colour.
+  // In this style the body is see-through (cat.js cssVars), so opacity says what a cell is:
+  // solid = a line, eye or accent -> '#', half see-through = body -> '.', (almost) nothing = empty.
+  // The pet is drawn twice: each copy keeps only one band of cells (made solid) and shows through a mask of
+  // its character. (feImage would do it in one pass, but Chromium won't draw patterned elements through it.)
+  const ASCII_BANDS = [['.', '0 0 0 1 1 1 1 1 1 0'], ['#', '0 0 0 0 0 0 0 0 0 1']];
+  function asciiMarkup(id, out) {
+    const CELL = 1, sample = CELL * 0.3, off = (CELL - sample) / 2;
+    const box = 'x="-16" y="-16" width="58" height="52"';
+    return ASCII_BANDS.map(([ch, band], k) => `<defs><filter id="${id}f${k}" filterUnits="userSpaceOnUse" ${box} color-interpolation-filters="sRGB">`
+      + `<feFlood x="${off}" y="${off}" width="${sample}" height="${sample}" flood-color="#000"/>`
+      + `<feComposite width="${CELL}" height="${CELL}"/><feTile result="grid"/>`
+      + '<feComposite in="SourceGraphic" in2="grid" operator="in"/>'
+      + `<feMorphology operator="dilate" radius="${off}"/>`
+      + `<feComponentTransfer><feFuncA type="discrete" tableValues="${band}"/></feComponentTransfer></filter>`
+      + `<pattern id="${id}p${k}" patternUnits="userSpaceOnUse" width="${CELL}" height="${CELL}">`
+      + `<text x="${CELL / 2}" y="${CELL * 0.86}" text-anchor="middle" style="font:700 1.15px ui-monospace,Consolas,monospace;fill:#fff">${ch}</text></pattern>`
+      + `<mask id="${id}m${k}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="url(#${id}p${k})"/></mask></defs>`
+      + `<g mask="url(#${id}m${k})"><g class="rfx" style="filter:url(#${id}f${k})">${out}</g></g>`).join('');
+  }
+
   // ------------------------------------------------------------- markup
   let uid = 0;
   function markup(look) {
@@ -416,8 +437,9 @@
       fxMarkup(),
     ].join('');
     const out = inner.replace(/url\(#H\)/g, `url(#${id}h)`).replace(/url\(#X\)/g, `url(#${id}x)`);
-    if (look.render !== 'pixel' && look.render !== 'dots') return out;
     const fid = 'gf' + uid;
+    if (look.render === 'ascii') return asciiMarkup(fid, out);
+    if (look.render !== 'pixel' && look.render !== 'dots') return out;
     const wrapped = `<g class="rfx" style="filter:url(#${fid})">${out}</g>`;
     return gridFilter(fid, look.render) + (look.render === 'dots' ? `<g mask="url(#${fid}m)">${wrapped}</g>` : wrapped);
   }
