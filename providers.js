@@ -396,14 +396,14 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
   }
 
   // ---- Ollama (unchanged behaviour: NDJSON straight through)
-  async function* ollamaStream(p, { model, messages, tools, think, signal }) {
+  async function* ollamaStream(p, { model, messages, tools, think, signal, temperature }) {
     const c = load();
     let res;
     try {
       res = await fetch(baseOf(p) + '/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
         body: JSON.stringify({ model, messages, ...(tools ? { tools } : {}), stream: true, ...(think != null ? { think } : {}), keep_alive: '30m',
-          options: { num_predict: c.maxTokens || -1, temperature: c.temperature, repeat_penalty: 1.15, num_ctx: c.ctx || 8192 } }),
+          options: { num_predict: c.maxTokens || -1, temperature: temperature ?? c.temperature, repeat_penalty: 1.15, num_ctx: c.ctx || 8192 } }),
       });
     } catch (e) { if (signal && signal.aborted) throw e; throw netError(p, e); }
     if (!res.ok) throw new Error((await res.text()) || 'HTTP ' + res.status);
@@ -420,7 +420,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
   }
 
   // ---- OpenAI-compatible (OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, xAI, Together, LM Studio, custom)
-  async function* openaiStream(p, { model, messages, tools, wantThink, signal }) {
+  async function* openaiStream(p, { model, messages, tools, wantThink, signal, temperature }) {
     const c = load();
     const key = await getKey(p.id);
     const body = { model, messages: toOpenAI(messages), stream: true };
@@ -428,7 +428,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     let withTemp = true, maxParam = p.maxParam || 'max_tokens', withUsage = !!p.usage;
     for (let attempt = 0; attempt < 4; attempt++) {
       const b = { ...body };
-      if (withTemp) b.temperature = c.temperature;
+      if (withTemp) b.temperature = temperature ?? c.temperature;
       if (c.maxTokens) b[maxParam] = c.maxTokens;
       if (withUsage) b.stream_options = { include_usage: true };
       let res;

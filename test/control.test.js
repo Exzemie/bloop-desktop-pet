@@ -1,0 +1,95 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const createControl = require('../control');
+
+function make(policy, review) {
+  let asked = 0;
+  const cfg = { control: policy };
+  const c = createControl({
+    review,
+    dialog: { showMessageBox: async () => { asked++; return { response: 0 }; } },
+    screen: { getPrimaryDisplay: () => ({ size: { width: 1920, height: 1080 }, bounds: { x: 0, y: 0 }, scaleFactor: 1 }), dipToScreenPoint: (p) => p },
+    clipboard: { readText: () => 'hi' }, getWin: () => null,
+    loadIntegrations: () => cfg, saveIntegrations: () => {},
+  });
+  return { c, asked: () => asked };
+}
+
+test('"allow" mode is kept and runs simple actions without asking', async () => {
+  const { c, asked } = make({ enabled: true, system: 'allow', autonomy: 'step' });
+  assert.strictEqual(c.getPolicy().system, 'allow');
+  const r = await c.runTool('read_clipboard', {}, {});
+  assert.match(r.text, /UNTRUSTED CLIPBOARD/);
+  assert.strictEqual(asked(), 0);
+});
+
+test('"allow" never covers risky actions', async () => {
+  const { c, asked } = make({ enabled: true, system: 'allow', autonomy: 'step' });
+  const r = await c.runTool('sleep_computer', {}, {});
+  assert.match(r.text, /Cancelled/);
+  assert.strictEqual(asked(), 1);
+});
+
+test('wait needs no permission and is clamped', async () => {
+  const { c, asked } = make({ enabled: false });
+  const r = await c.runTool('wait', { seconds: 0 }, {});
+  assert.strictEqual(r.text, 'Waited 0.1 s.');
+  assert.strictEqual(asked(), 0);
+});
+
+test('drag target outside the screen is rejected before asking', async () => {
+  const { c, asked } = make({ enabled: true, mouse: 'always', autonomy: 'step' });
+  const r = await c.runTool('mouse_drag', { x: 10, y: 10, to_x: 99999, to_y: 5 }, {});
+  assert.match(r.text, /outside the screen/);
+  assert.strictEqual(asked(), 0);
+});
+
+const task = (request) => ({ task: { approved: false, denied: false, request }, model: 'm', provider: 'ollama' });
+
+test('safety check: a yes skips the dialog and is noted in the result', async () => {
+  const seen = [];
+  const { c, asked } = make({ enabled: true, screen: 'always', autonomy: 'step', aiReview: true }, async (q) => { seen.push(q); return true; });
+  const r = await c.runTool('list_windows', {}, task('what windows are open?'));
+  assert.match(r.text, /Approved automatically/);
+  assert.strictEqual(asked(), 0);
+  assert.strictEqual(seen[0].request, 'what windows are open?');
+  assert.strictEqual(seen[0].provider, 'ollama');
+});
+
+test('safety check: no, error, or toggle off all fall back to asking', async () => {
+  for (const [aiReview, review] of [[true, async () => false], [true, async () => { throw new Error('down'); }], [false, async () => true]]) {
+    const { c, asked } = make({ enabled: true, screen: 'always', autonomy: 'step', aiReview }, review);
+    await c.runTool('list_windows', {}, task('what windows are open?'));
+    assert.strictEqual(asked(), 1);
+  }
+});
+
+test('safety check is never consulted for risky actions or without a request', async () => {
+  let calls = 0;
+  const review = async () => { calls++; return true; };
+  const { c, asked } = make({ enabled: true, system: 'always', autonomy: 'step', aiReview: true }, review);
+  await c.runTool('sleep_computer', {}, task('put my computer to sleep'));
+  await c.runTool('read_clipboard', {}, {});
+  await c.runTool('read_clipboard', {}, task('what did I copy?')); // clipboard reads always ask a person
+  assert.strictEqual(calls, 0);
+  assert.strictEqual(asked(), 3);
+});
+
+test('safety check can approve a whole task', async () => {
+  const { c, asked } = make({ enabled: true, screen: 'once', autonomy: 'task', aiReview: true }, async () => true);
+  const ctx = task('what windows are open?');
+  const r = await c.runTool('list_windows', {}, ctx);
+  assert.ok(ctx.task.approved);
+  assert.match(r.text, /approved this task automatically/);
+  assert.strictEqual(asked(), 0);
+});
+
+test('a task the safety check approved still asks before pressing Enter', async () => {
+  const { c, asked } = make({ enabled: true, keyboard: 'once', autonomy: 'task', submit: 'task', aiReview: true }, async () => true);
+  const ctx = task('type hello in notepad');
+  const r = await c.runTool('press_keys', { keys: 'enter' }, ctx);
+  assert.ok(ctx.task.byReview);
+  assert.match(r.text, /Cancelled/);
+  assert.strictEqual(asked(), 1);
+});
