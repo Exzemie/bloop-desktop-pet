@@ -288,14 +288,33 @@ vault, and create a new `.md` note after a confirmation. It never overwrites one
 
 ## Computer control
 
-Off until you turn it on. Bloop can look at your screen, move/click the mouse, type, press shortcuts, change
-volume/brightness, open files and folders, read the clipboard, lock/sleep, and run shell commands. Ask in chat, e.g.
-"take a screenshot and tell me what's open" or "set my volume to 30".
+Off until you turn it on. Bloop can look at your screen, move/click/drag the mouse, type, press shortcuts, list and
+switch windows, wait for things to load, change volume/brightness, open files and folders, read the clipboard,
+lock/sleep, and run shell commands. Ask in chat, e.g. "take a screenshot and tell me what's open", "switch to
+Spotify" or "set my volume to 30".
+
+**Bloop's pointer:** whenever Bloop uses the mouse, its own cursor (in your accent colour, with a "Bloop" tag) glides to the spot first. Pick its look in Settings > Computer control: Arrow, Paw, Blob, Ghost, Target,
+Plus, or Hidden. It and ripples when it clicks, so you always see where it is about to
+act. It fades out when Bloop is done, can't be clicked, and is left out of screenshots. Your computer only has one
+real pointer that can click, so Bloop borrows yours for a split second per click, scroll or drag and puts it straight
+back where you left it. Pointing (`mouse_move`) moves only Bloop's cursor.
 
 **Permissions** (Settings > Computer control, or `/control`):
 
-* Mouse, Keyboard, See the screen, System: Off, Ask once per session, or Ask every time. "Once" shows a native dialog
-  with an "Allow for this session" button; the approval lasts until you quit Bloop or press the panic key.
+* Mouse, Keyboard, See the screen, System: Off, Ask once per session, Ask every time, or Always allow. "Once" shows a
+  native dialog with an "Allow for this session" button; the approval lasts until you quit Bloop or press the panic
+  key. "Always allow" never asks for that category (risky actions below still do).
+* **AI safety check** (off by default): before a permission dialog, a quick extra AI call looks at your request and
+  the step. **Safety check AI** picks which AI: the chat AI, or (recommended) a small model on this computer such as
+  `qwen2.5:1.5b`, which answers in under a second, costs nothing and does not use up a cloud quota. Requests that
+  mention buying, paying, emailing, messaging, posting, sharing or deleting always ask you without consulting the AI.
+  It covers computer-control steps and opening websites, Bloop Browser pages, web searches and new notes (never form
+  submits or launching apps). If the step is clearly what you asked for and harmless, it runs without asking and the chat
+  notes "Approved automatically by the safety check". If the check says no, is unsure, fails or takes over 20 s, you
+  are asked as usual. It never approves risky actions, shell commands, reading your clipboard, or Enter when Enter is set to
+  ask every time. Small local models are cautious and sometimes ask when they didn't need to; that is the safe way to
+  be wrong.
+  With a cloud AI each check is a small extra request that counts toward your daily limit.
 * Shell commands: Off or Ask every time, showing the exact command and folder.
 * Risky actions always ask every time (or can be blocked): Delete/Alt+F4/Win/Cmd shortcuts, sleep, opening programs
   or scripts, and every shell command. Pressing Enter / submitting has its own setting.

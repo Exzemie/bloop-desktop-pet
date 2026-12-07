@@ -29,3 +29,11 @@ const missing = listed.filter((c) => !handled.has(c));
 if (!listed.length) throw new Error('could not find the COMMANDS list in renderer.js');
 if (missing.length) throw new Error('commands listed but not handled: ' + missing.join(', '));
 console.log('commands ok: ' + listed.length + ' listed, all handled');
+
+// the cursor looks offered in Settings must be the ones pointer.js draws (plus "none")
+const { LOOKS, art } = require(path.join(root, 'pointer.js'));
+const offered = [...renderer.match(/const CURSOR_LOOKS = (\[.*\]);/)[1].matchAll(/\['(\w+)'/g)].map((m) => m[1]);
+const drawnLooks = Object.keys(LOOKS);
+if (offered.join() !== [...drawnLooks, 'none'].join()) throw new Error('cursor looks out of step: Settings ' + offered + ' vs pointer.js ' + drawnLooks);
+for (const l of drawnLooks) if (!art(l, '#123456').html.includes('#123456')) throw new Error('cursor look ' + l + ' ignores the colour');
+console.log('cursor looks ok: ' + drawnLooks.join(', '));
