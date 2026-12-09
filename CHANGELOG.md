@@ -1,7 +1,6 @@
 # Changelog
 
 ## Unreleased
-- **New logo: the mono cat.** The app icon (installers) is the dot-matrix mono cat on a black rounded square, and the tray icon is the same cat in pixels, both drawn from the pet's own sprite.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.
@@ -134,3 +133,6 @@
 - **Bloop's own cursor.** When Bloop uses the mouse, its own pointer glides to the spot first and ripples on a click, so you can see where it is about to act. Pick its look in Settings > Computer control (Arrow, Paw, Blob, Ghost, Target, Plus or Hidden); it uses your accent colour, can't be clicked and is left out of screenshots. Your own cursor is put straight back after each click, scroll or drag, and pointing moves only Bloop's cursor.
 - **More computer control:** drag with the mouse (`mouse_drag`), list open windows and bring one to the front (`list_windows`, `focus_window`), and wait for things to load (`wait`). Mouse, Keyboard, Screen and System can now be set to **Always allow** (risky actions still ask).
 - **AI safety check** (off by default): before a permission dialog, a quick extra AI call can approve a step that is clearly what you asked for and harmless, and the chat says so. It can run on a small local model (Safety check AI, e.g. `qwen2.5:1.5b`). It fails closed, and never approves risky actions, shell commands, clipboard reads, Enter when set to ask, form submits, app launches, or requests that mention buying, paying, messaging, posting, sharing or deleting.
+
+## 3.12.1
+- **New logo: the mono cat.** The app icon (installers) is the dot-matrix mono cat on a black rounded square, and the tray icon is the same cat in pixels, both drawn from the pet's own sprite.
