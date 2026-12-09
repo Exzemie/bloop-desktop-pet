@@ -1,26 +1,6 @@
 # Changelog
 
 ## Unreleased
-- Long-term memory, Hermes-style: the AI keeps short notes about you (`USER.md`) and its own notes (`MEMORY.md`) between chats, and edits them with a new `memory` tool.
-- Skills: after finishing a multi-step task, the AI saves the steps that worked as a recipe and reuses it next time (`skill` tool).
-- `/memory`, `/memory open`, `/memory forget`.
-- Fewer tokens: the system prompt is about half as long; Claude uses low thinking effort for plain chat (unless an effort is set); old tool results on long cloud tasks are shortened in one step; `/usage` shows the share of input read from cache.
-- After a task of five or more tool calls, Bloop is reminded once to save the steps as a skill.
-- Past chats are saved on this computer for 90 days and searchable by the AI (`search_chats`); off switch in Settings > AI.
-- Long chats keep a short running summary of the messages that drop off, instead of losing them.
-- Scheduled tasks: "every weekday at 8:00, tell me the weather" (`schedule_task` tool, always confirmed); `/tasks`.
-- Helper model: a cheaper model for summaries, random thoughts and fortunes, and optionally for chat that needs no tools.
-- `more_tools`: when the keyword guess misses, the AI loads the tool group it needs.
-- The chat loop moved from `main.js` to `agent.js`, with tests that drive it with a scripted fake AI.
-- MCP servers: tools from servers listed in `mcp.json` (Claude Desktop format), sent when a message names the server; non-read-only tools ask first. `/mcp`, `/mcp open`, `/mcp reload`.
-- Memory and skill saves after reading outside content ask with Save / Skip buttons in the chat instead of a system pop-up.
-- Settings > AI lists what Bloop remembers and its skills, with a delete button on each.
-- A memory file over 80% full is tidied by the helper model once per chat; the old file is kept as `.bak`.
-- `/bench run`: a short fixed chat that shows tokens, cache share and time per turn.
-- Screenshots for computer control are 1024 pixels wide (was 1280): about a third fewer image tokens.
-- Shorter tool descriptions for memory, skills, scheduling, chat search and app launching.
-- Fixed: taking longer than 90 seconds to answer a permission dialog no longer cancels the request as "stopped responding".
-- Fewer tokens: the time and to-do list moved out of the system prompt, and old messages drop off in steps, so the start of each request stays identical and prompt caching (cloud) or prefix reuse (Ollama) applies.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.
@@ -156,3 +136,25 @@
 
 ## 3.12.1
 - **New logo: the mono cat.** The app icon (installers) is the dot-matrix mono cat on a black rounded square, and the tray icon is the same cat in pixels, both drawn from the pet's own sprite.
+
+## 3.13.0
+- Long-term memory, Hermes-style: the AI keeps short notes about you (`USER.md`) and its own notes (`MEMORY.md`) between chats, and edits them with a new `memory` tool.
+- Skills: after finishing a multi-step task, the AI saves the steps that worked as a recipe and reuses it next time (`skill` tool).
+- `/memory`, `/memory open`, `/memory forget`.
+- Fewer tokens: the system prompt is about half as long; Claude uses low thinking effort for plain chat (unless an effort is set); old tool results on long cloud tasks are shortened in one step; `/usage` shows the share of input read from cache.
+- After a task of five or more tool calls, Bloop is reminded once to save the steps as a skill.
+- Past chats are saved on this computer for 90 days and searchable by the AI (`search_chats`); off switch in Settings > AI.
+- Long chats keep a short running summary of the messages that drop off, instead of losing them.
+- Scheduled tasks: "every weekday at 8:00, tell me the weather" (`schedule_task` tool, always confirmed); `/tasks`.
+- Helper model: a cheaper model for summaries, random thoughts and fortunes, and optionally for chat that needs no tools.
+- `more_tools`: when the keyword guess misses, the AI loads the tool group it needs.
+- The chat loop moved from `main.js` to `agent.js`, with tests that drive it with a scripted fake AI.
+- MCP servers: tools from servers listed in `mcp.json` (Claude Desktop format), sent when a message names the server; non-read-only tools ask first. `/mcp`, `/mcp open`, `/mcp reload`.
+- Memory and skill saves after reading outside content ask with Save / Skip buttons in the chat instead of a system pop-up.
+- Settings > AI lists what Bloop remembers and its skills, with a delete button on each.
+- A memory file over 80% full is tidied by the helper model once per chat; the old file is kept as `.bak`.
+- `/bench run`: a short fixed chat that shows tokens, cache share and time per turn.
+- Screenshots for computer control are 1024 pixels wide (was 1280): about a third fewer image tokens.
+- Shorter tool descriptions for memory, skills, scheduling, chat search and app launching.
+- Fixed: taking longer than 90 seconds to answer a permission dialog no longer cancels the request as "stopped responding".
+- Fewer tokens: the time and to-do list moved out of the system prompt, and old messages drop off in steps, so the start of each request stays identical and prompt caching (cloud) or prefix reuse (Ollama) applies.
