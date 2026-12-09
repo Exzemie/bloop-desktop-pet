@@ -9,7 +9,7 @@ const TOOLS = ['search_web', 'open_website', 'create_note', 'get_local_time', 'm
 const say = (text) => () => [{ message: { content: text } }, { done: true }];
 const call = (name, args = {}) => () => [{ message: { content: '', tool_calls: [{ function: { name, arguments: args } }] } }, { done: true }];
 
-function setup(script, { cloud = true } = {}) {
+function setup(script, { cloud = true, toolDelay = 0, mcp } = {}) {
   const seen = []; // what the AI was sent each round
   const ran = []; // tools that ran: [name, args, extra]
   class ProviderError extends Error {}
@@ -17,6 +17,7 @@ function setup(script, { cloud = true } = {}) {
     CATALOG: [{ id: 'fake' }], ProviderError, active: () => 'fake', isCloud: () => cloud, checkLimit: () => null, load: () => ({ cloudVision: false }),
     caps: async () => ({ tools: true, vision: false, thinking: false, known: true }),
     async *stream(req) {
+      if (req.signal && req.signal.aborted) throw new Error('aborted'); // like a real provider's fetch
       seen.push(JSON.parse(JSON.stringify({ model: req.model, messages: req.messages, tools: (req.tools || []).map((t) => t.function.name) })));
       const step = script[seen.length - 1];
       if (!step) throw new Error('the fake AI ran out of script');
@@ -26,8 +27,10 @@ function setup(script, { cloud = true } = {}) {
   const control = { isControlTool: (n) => n.startsWith('mouse_'), getPolicy: () => ({ enabled: false }), runTool: async (n) => ({ text: n + ' ok' }) };
   const agent = createAgent({
     providers, control, tools: TOOLS,
-    runBloopTool: async (name, args) => { ran.push([name, args]); return name + ' result'; },
+    runBloopTool: async (name, args) => { ran.push([name, args]); await new Promise((r) => setTimeout(r, toolDelay)); return name + ' result'; },
     runMemoryTool: async (name, args, readUntrusted) => { ran.push([name, args, readUntrusted]); return name + ' saved'; },
+    runMcpTool: async (name, args) => { ran.push([name, args]); return 'mcp result'; },
+    ...(mcp ? { mcp } : {}),
   });
   let out = '';
   const sender = { isDestroyed: () => false, send: (ch, p) => { if (ch === 'ai:token') out += p.token; } };
@@ -92,4 +95,27 @@ test('tool picking: schedule words bring the schedule tool, plain local chat sen
   assert.deepEqual(names('tell me a story about a cat', false), []);
   assert.ok(names('i love jazz', false).includes('memory'));
   assert.ok(names('we talked about my trip yesterday', false).includes('search_chats'));
+});
+
+test('a tool waiting on the user (a confirmation) does not trip the "model stopped responding" timer', async () => {
+  const before = process.env.BLOOP_STALL_MS;
+  process.env.BLOOP_STALL_MS = '50';
+  try {
+    const t = setup([call('search_web', { query: 'slow' }), say('Done.')], { toolDelay: 200 });
+    const res = await t.chat(convo('search the web for slow things'));
+    assert.equal(res.ok, true, res.error);
+    assert.match(t.out(), /Done\.$/);
+  } finally { if (before == null) delete process.env.BLOOP_STALL_MS; else process.env.BLOOP_STALL_MS = before; }
+});
+
+test('MCP tools come only when their server is named (or loaded), and run through runMcpTool', async () => {
+  const mcp = { tools: () => [tool('mcp_github_list_issues')], serverNames: () => ['github'] };
+  const t = setup([call('mcp_github_list_issues', { repo: 'x' }), say('Two open issues.')], { mcp });
+  assert.ok(!t.agent.selectTools('tell me a joke', false, false, true).some((x) => x.function.name.startsWith('mcp_')));
+  assert.ok(t.agent.selectTools('any new GitHub issues?', false, false, false).some((x) => x.function.name === 'mcp_github_list_issues'));
+  await t.chat(convo('any new GitHub issues?'), { withMemory: true });
+  assert.deepEqual(t.ran, [['mcp_github_list_issues', { repo: 'x' }]]);
+  const u = setup([call('more_tools', { group: 'mcp' }), say('ok')], { mcp });
+  await u.chat(convo('search the web for issues'), { withMemory: true });
+  assert.ok(u.seen[1].tools.includes('mcp_github_list_issues'));
 });

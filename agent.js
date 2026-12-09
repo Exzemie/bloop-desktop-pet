@@ -1,11 +1,11 @@
 'use strict';
 // The AI chat loop: send the conversation, run the tools the model asks for, and repeat until it answers.
 // No Electron in here, so tests can drive it with a fake provider (test/agent.test.js).
-module.exports = function createAgent({ providers, control, tools: AI_TOOLS, runBloopTool, runMemoryTool, aborts = new Map() }) {
+module.exports = function createAgent({ providers, control, tools: AI_TOOLS, runBloopTool, runMemoryTool, runMcpTool, mcp = { tools: () => [], serverNames: () => [] }, aborts = new Map() }) {
   const MEMORY_TOOLS = new Set(['memory', 'skill', 'search_chats']);
   // Bookkeeping tools: they do not count as progress on the user's task and get a quiet label in the chat.
   const QUIET_TOOLS = new Set([...MEMORY_TOOLS, 'more_tools']);
-  const MORE_TOOLS = { type: 'function', function: { name: 'more_tools', description: 'Load more of your tools for this request when none of the ones you have fit the task. Groups: web (search, read and open websites), notes (Bloop notes, clipboard, the time), obsidian (the Obsidian vault), apps (open apps), computer (screen, mouse, keyboard, volume, files, commands; works only if the user turned computer control on), schedule (do something later or on a repeat).', parameters: { type: 'object', properties: { group: { type: 'string', enum: ['web', 'notes', 'obsidian', 'apps', 'computer', 'schedule'] } }, required: ['group'] } } };
+  const MORE_TOOLS = { type: 'function', function: { name: 'more_tools', description: 'Load more of your tools for this request when none of the ones you have fit the task. Groups: web (search, read and open websites), notes (Bloop notes, clipboard, the time), obsidian (the Obsidian vault), apps (open apps), computer (screen, mouse, keyboard, volume, files, commands; works only if the user turned computer control on), schedule (do something later or on a repeat), mcp (tools from the user\'s own MCP servers, if they set any up).', parameters: { type: 'object', properties: { group: { type: 'string', enum: ['web', 'notes', 'obsidian', 'apps', 'computer', 'schedule', 'mcp'] } }, required: ['group'] } } };
   const MAX_ROUNDS = 14;        // tool rounds per request in "step" mode
   const MAX_TASK_ROUNDS = 40;   // tool rounds per request when Bloop works on tasks by itself
   const AGENT_RULES = 'AUTONOMOUS TASK MODE. When the user gives you a goal that needs the computer, carry it out yourself from start to finish. Do not ask for permission, do not ask what to do next, and do not stop to describe a plan. Work in a loop: (1) screen_capture to see the current state, (2) take the single best next action (click, type_text, press_keys, launch_app, open_website, open_path, set_volume...), (3) screen_capture again to verify it worked, (4) repeat until the goal is done. Prefer a direct tool over clicking when one exists. If a step fails, look again and try a different approach; if you are still stuck after two attempts, stop and say exactly what blocked you. Only ask the user a question when information is missing, or when the action is irreversible and the goal does not clearly authorize it (buying, sending a message, deleting). Keep your own text between actions to a few words. When the goal is complete, reply with one or two sentences on what you did. If screen_capture says this model cannot see images, work with keyboard shortcuts, launch_app, open_website and open_path instead of clicking.';
@@ -45,7 +45,7 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
     s = s.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').replace(/<\/?tool_call>/gi, '').trim();
     if (!/^[\[{]/.test(s)) return null;
     let j; try { j = JSON.parse(s); } catch { return null; }
-    const known = new Set([...AI_TOOLS, MORE_TOOLS].map((t) => t.function.name));
+    const known = new Set([...AI_TOOLS, ...mcp.tools(), MORE_TOOLS].map((t) => t.function.name));
     const calls = (Array.isArray(j) ? j : [j]).map((c) => {
       const f = c && (c.function || c);
       let a = f && (f.arguments || f.parameters || {});
@@ -62,6 +62,7 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
   const TOOL_GROUPS = [
     { name: 'web', re: /\b(weather|forecast|latest|headlines|price of|stock|who won|score|search|google|look up|online|website|web|site|url|https?|browse|browser|news|open|go to|pull up|\.com|\.org|\.net|page|link)\b/i, match: (n) => n === 'search_web' || n === 'open_website' || n.startsWith('browser_') },
     { name: 'notes', re: /\b(note|notes|write down|jot|save|clipboard|copy|paste|time|date|obsidian|vault)\b/i, match: (n) => ['create_note', 'list_notes', 'read_note', 'open_notes_folder', 'copy_to_clipboard', 'get_local_time'].includes(n) },
+    { name: 'mcp', re: /(?!)/, match: (n) => n.startsWith('mcp_') }, // picked by server name in selectTools, or loaded with more_tools
     { name: 'schedule', re: /\b(every (day|morning|evening|night|weekday|week|monday|tuesday|wednesday|thursday|friday)|each (day|morning|evening)|daily|weekdays|schedule|scheduled|later today|tomorrow|in \d+ (min|mins|minutes|hours?))\b/i, match: (n) => n === 'schedule_task' },
     { name: 'obsidian', re: /\b(obsidian|vault|note|notes)\b/i, match: (n) => n.startsWith('obsidian_') },
     { name: 'apps', re: /\b(open|launch|start|run|app|application|program)\b/i, match: (n) => n === 'launch_app' || n === 'list_approved_apps' },
@@ -70,7 +71,15 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
   // Goals that usually need the computer even when they name no specific tool ("play my workout playlist").
   const AGENTIC = /\b(play|watch|listen to|find me|order|buy|book|send|email|post|fill (in|out)|download|install|uninstall|set up|turn (on|off)|enable|disable|close|switch to|navigate|schedule|organi[sz]e|clean up|upload|log ?in|sign in|pause|resume|skip|mute|unmute|increase|decrease|raise|lower|turn up|turn down|take a|screenshot|pull up|bring up|go to|on my (computer|pc|laptop|screen)|for me)\b/i;
   const REMEMBERISH = /\b(remember|forget|memory|memories|prefer|preference|favou?rite|call me|my name|i('m| am)|i (like|love|hate|use|work|live)|from now on|always|never|skill|skills|last time|like before|we (talked|discussed|decided|said)|earlier|yesterday|last week|remind me what)\b/i;
+  // MCP tools come along only when the message names their server ("add this to my calendar" with a server called
+  // calendar), so a big server does not weigh down every request. The model can also load them with more_tools.
+  const mcpMentioned = (t) => mcp.serverNames().some((n) => new RegExp('\\b' + n.replace(/[_-]+/g, '[ _-]?') + '\\b', 'i').test(t));
   function selectTools(text, hadToolsRecently, taskMode, cloud) {
+    const base = pickBaseTools(text, hadToolsRecently, taskMode, cloud);
+    if (!mcpMentioned(String(text || ''))) return base;
+    return [...base.filter((x) => x !== MORE_TOOLS), ...mcp.tools(), MORE_TOOLS];
+  }
+  function pickBaseTools(text, hadToolsRecently, taskMode, cloud) {
     if (hadToolsRecently) return AI_TOOLS;
     const t = String(text || '');
     if (taskMode && AGENTIC.test(t)) return AI_TOOLS;
@@ -161,6 +170,7 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
             }
             if (assistantMessage || obj.done) break;
         }
+        clearTimeout(stall); // the model is done for this round; tools may wait on the user for as long as it takes
         // Empty reply (common with small or "thinking" models): try once more instead of failing.
         if (!assistantMessage && !holding && !content.trim() && emptyRetries < 1 && !ctrl.signal.aborted) {
           emptyRetries++;
@@ -189,12 +199,13 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
               if (call.invalid) result = 'Error: the input for this action was cut off or was not valid JSON, so it was not run. Call it again with complete arguments.';
               else if (toolName === 'more_tools') {
                 const g = TOOL_GROUPS.find((x) => x.name === args.group);
-                const extra = g ? AI_TOOLS.filter((x) => g.match(x.function.name) && !toolSet.includes(x)) : [];
+                const extra = g ? [...AI_TOOLS, ...mcp.tools()].filter((x) => g.match(x.function.name) && !toolSet.includes(x)) : [];
                 toolSet = [...toolSet, ...extra];
                 if (g && g.name === 'computer') addControlRules();
-                result = !g ? 'Error: unknown group. Use web, notes, obsidian, apps, computer or schedule.'
+                result = !g ? 'Error: unknown group. Use web, notes, obsidian, apps, computer, schedule or mcp.'
                   : extra.length ? 'Loaded: ' + extra.map((x) => x.function.name).join(', ') + '. Call them now.' : 'Those tools are already loaded.';
               }
+              else if (toolName.startsWith('mcp_')) result = await runMcpTool(toolName, args, { request: String(latestUserRequest || ''), model, provider: pid });
               else if (MEMORY_TOOLS.has(toolName)) result = await runMemoryTool(toolName, args, readUntrusted);
               else if (control.isControlTool(toolName)) {
                 const r = await control.runTool(toolName, args, { model, task, provider: pid });

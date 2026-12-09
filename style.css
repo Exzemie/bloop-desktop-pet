@@ -322,6 +322,13 @@ body.peek.peek-left #bubble, body.peek.peek-left #pin, body.peek.peek-left #pomo
   align-self: center; max-width: 100%; background: none; color: var(--dim);
   font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; text-align: center;
 }
+/* Settings > memory and skills: one line per entry with a delete button */
+.mem-row { align-items: flex-start; }
+.mem-row .mem-text { flex: 1; font-size: 12px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+/* a Save / Skip question in the chat */
+.msg.ask { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 12px; }
+.msg.ask .ask-detail { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--fg); text-align: left; margin: 6px 0; white-space: pre-wrap; }
+.msg.ask .ask-row { display: flex; gap: 8px; justify-content: center; }
 .msg.think {
   align-self: stretch; max-width: 100%; background: none; color: var(--dim); border: 1px dashed var(--line);
   border-radius: 10px; font-size: 12px; line-height: 1.45; font-style: italic; cursor: pointer;

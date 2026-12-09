@@ -60,7 +60,8 @@ module.exports = function createMemory(dir) {
       next = [...list, content];
     } else if (a.action === 'replace' || a.action === 'remove') {
       if (!old) return 'Error: old_text is needed to say which entry to ' + a.action + '.';
-      const hits = list.map((e, i) => (e.includes(old) ? i : -1)).filter((i) => i >= 0);
+      const exact = list.indexOf(old); // an exact match wins, even when it is also part of a longer entry
+      const hits = exact >= 0 ? [exact] : list.map((e, i) => (e.includes(old) ? i : -1)).filter((i) => i >= 0);
       if (hits.length !== 1) return (hits.length ? 'Error: old_text matches several entries; quote more of the one you mean.' : 'Error: no entry contains that old_text.') + ' Current entries:\n' + list.map((e) => '- ' + e).join('\n');
       next = list.slice();
       if (a.action === 'remove') next.splice(hits[0], 1); else next[hits[0]] = content;
@@ -148,6 +149,23 @@ module.exports = function createMemory(dir) {
     fs.rmSync(chatsDir, { recursive: true, force: true });
   }
 
-  return { memory, skill, snapshot, forget, logChat, searchChats, dir, LIMITS };
+  const list = () => ({ user: entries('user'), memory: entries('memory'), skills: skills() });
+  // How full each memory file is, 0..1 (Bloop tidies a file once it passes 80%).
+  const usage = () => ({ user: size(entries('user')) / LIMITS.user, memory: size(entries('memory')) / LIMITS.memory });
+  // Replace a whole memory file with a tidied version. Only accepted if it is shorter, fits, and passes the same
+  // checks as a normal save; the old file is kept as .bak in case the tidy dropped something that mattered.
+  function rewrite(target, next) {
+    target = target === 'user' ? 'user' : 'memory';
+    const cur = entries(target);
+    const list2 = (Array.isArray(next) ? next : []).map((e) => String(e).replace(/\r?\n§\r?\n/g, '\n').trim()).filter(Boolean);
+    if (!list2.length) return 'Error: the tidied memory is empty.';
+    if (size(list2) >= size(cur)) return 'Error: the tidied memory is not shorter.';
+    if (size(list2) > LIMITS[target]) return 'Error: the tidied memory is still too long.';
+    if (list2.some((e) => INJECTION.test(e))) return 'Error: refused.';
+    write(fileOf(target) + '.bak', cur.join(SEP) + '\n');
+    write(fileOf(target), list2.join(SEP) + '\n');
+    return 'Tidied ' + target + ': ' + cur.length + ' entries became ' + list2.length + '.';
+  }
+  return { memory, skill, snapshot, forget, logChat, searchChats, list, usage, rewrite, dir, LIMITS };
 };
 module.exports.INJECTION = INJECTION;

@@ -12,6 +12,14 @@
 - Helper model: a cheaper model for summaries, random thoughts and fortunes, and optionally for chat that needs no tools.
 - `more_tools`: when the keyword guess misses, the AI loads the tool group it needs.
 - The chat loop moved from `main.js` to `agent.js`, with tests that drive it with a scripted fake AI.
+- MCP servers: tools from servers listed in `mcp.json` (Claude Desktop format), sent when a message names the server; non-read-only tools ask first. `/mcp`, `/mcp open`, `/mcp reload`.
+- Memory and skill saves after reading outside content ask with Save / Skip buttons in the chat instead of a system pop-up.
+- Settings > AI lists what Bloop remembers and its skills, with a delete button on each.
+- A memory file over 80% full is tidied by the helper model once per chat; the old file is kept as `.bak`.
+- `/bench run`: a short fixed chat that shows tokens, cache share and time per turn.
+- Screenshots for computer control are 1024 pixels wide (was 1280): about a third fewer image tokens.
+- Shorter tool descriptions for memory, skills, scheduling, chat search and app launching.
+- Fixed: taking longer than 90 seconds to answer a permission dialog no longer cancels the request as "stopped responding".
 - Fewer tokens: the time and to-do list moved out of the system prompt, and old messages drop off in steps, so the start of each request stays identical and prompt caching (cloud) or prefix reuse (Ollama) applies.
 
 ## 3.1.0

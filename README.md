@@ -235,6 +235,8 @@ automatic fallback to another Claude model if one declines a request. Claude ign
 |`/name <you>`|It uses your name in reminders|
 |`/memory` `/memory open` `/memory forget`|What Bloop remembers about you and its saved skills; edit the files; wipe the memory and saved chats|
 |`/tasks` `/tasks remove <n>`|Things Bloop does by itself on a schedule|
+|`/mcp` `/mcp open` `/mcp reload`|Extra tools from MCP servers: status, edit the server list, restart them|
+|`/bench` `/bench run`|Measure what a short chat costs on the current brain (tokens, cache share, time)|
 |`/obsidian` `/obsidian off`|Connect or disconnect an Obsidian vault|
 |`/apps …`|Which apps the AI may open (see below)|
 |`/control` `/control on\|off\|revoke`|Computer-control status and switches|
@@ -279,7 +281,10 @@ The AI saves these by itself, and each save shows in the chat. Both memory files
 2,200 and 1,400 characters) because they go into every request, so Bloop merges and prunes old entries. Memory is
 read once per chat: edits apply from the next chat (`/clear`). Anything that tries to change Bloop's rules or skip
 confirmations is refused, memory never counts as permission for an action, and once Bloop has read a web page, file or
-the screen, every save asks you first. `/memory forget` wipes the memory (skills stay until you delete them).
+the screen, every save asks you first with **Save / Skip** buttons in the chat. Settings > AI lists everything it
+remembers and every skill, with a delete button on each. When a memory file passes 80% full, the helper model tidies it
+once per chat (merging duplicates, dropping stale notes) and keeps the old file as `.bak`. `/memory forget` wipes the
+memory (skills stay until you delete them).
 
 **Past chats.** Each question and answer is saved on this computer (one file a day, kept 90 days), so "what did we
 decide about the trip?" works: Bloop searches them with its `search_chats` tool instead of sending old chats with every
@@ -294,8 +299,21 @@ missed while the computer slept runs once when it wakes. `/tasks` lists them, `/
 Ollama model). It does the side jobs (summaries, random thoughts, fortunes) and, with **Helper answers plain chat** on,
 answers chat that needs no tools. Anything that might need a tool stays on the main model.
 
+**MCP servers.** Bloop can use tools from [MCP](https://modelcontextprotocol.io) servers you install: a calendar,
+GitHub, home automation and so on. `/mcp open` opens `mcp.json`, in the same format Claude Desktop uses:
+
+```json
+{ "mcpServers": { "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "…" } } } }
+```
+
+Save it and type `/mcp reload`. A server's tools are sent along when your message names the server ("any new GitHub
+issues?"), so a big server does not weigh down every request. Any tool the server does not mark read-only asks you
+before it runs, and what servers return is treated as untrusted data. Servers are programs you chose to run, with your
+user rights: only add ones you trust.
+
 **Loading more tools.** To keep requests small, Bloop sends only the tools a message seems to need. If that guess
-misses, the AI can load a group itself (web, notes, Obsidian, apps, computer, schedule) with its `more_tools` tool.
+misses, the AI can load a group itself (web, notes, Obsidian, apps, computer, schedule, MCP) with its `more_tools` tool.
+`/bench run` shows what a short chat costs on the current brain, turn by turn, including how much the cache saves.
 
 **Using fewer tokens.** The opening part of every request (Bloop's instructions and its memory) stays the same from
 message to message. The time and your to-do list ride on your latest message, and old messages drop off a few at a
@@ -408,6 +426,7 @@ a vault containing secrets you do not want the local model to read.
 * Follow Claude Code (off by default): Bloop looks only at the newest entry of Claude Code's own session files in `~/.claude/projects`, to tell what kind of step it is on. It reads no conversation text, keeps nothing, and sends nothing anywhere.
 * Bloop opens one local-only port (47321) for the optional coding-agent pings, and talks to Ollama on your own
   machine. Requests to that port from web pages are refused.
+* MCP servers run on your computer only if you list them in `mcp.json`; what they do with data is up to each server.
 * Memory, skills, saved chats and scheduled tasks live in the `memory` folder in the app's data folder (`/memory open`).
   Memory and skills are sent with your messages to whichever AI brain you use; past chats only when Bloop searches them.
   Saved chats are deleted after 90 days and can be turned off in Settings. `/memory forget` wipes the memory and chats.
@@ -487,7 +506,7 @@ Bloop also mentions a new version once (Settings > Check for updates daily).
 |-|-|
 |`main.js`|Electron main process: the window, tray, saving and the AI's tools|
 |`agent.js`|The chat loop: picks the tools, runs what the AI asks for, repeats until it answers (tested without Electron)|
-|`memory.js` `schedule.js`|Long-term memory, skills and past chats; scheduled tasks|
+|`memory.js` `schedule.js` `mcp.js`|Long-term memory, skills and past chats; scheduled tasks; the MCP client|
 |`providers.js`|Every AI brain (Ollama, LM Studio, Claude via the Anthropic SDK, OpenAI-compatible clouds), API keys, usage|
 |`control.js`|Computer control and its permission checks|
 |`renderer.js`|Behavior, chat, commands, settings, music, care|
