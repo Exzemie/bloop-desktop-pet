@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('pet', {
   login: { get: () => ipcRenderer.invoke('app:login:get'), set: (on) => ipcRenderer.invoke('app:login:set', on) },
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
+  memory: { snapshot: () => ipcRenderer.invoke('memory:snapshot'), open: () => ipcRenderer.invoke('memory:open'), forget: () => ipcRenderer.invoke('memory:forget'), logChat: (user, reply) => ipcRenderer.invoke('memory:logChat', user, reply) },
+  schedule: { list: () => ipcRenderer.invoke('schedule:list'), remove: (n) => ipcRenderer.invoke('schedule:remove', n), onRun: (cb) => ipcRenderer.on('schedule:run', (_e, prompt) => cb(prompt)) },
   obsidian: { status: () => ipcRenderer.invoke('obsidian:status'), chooseVault: () => ipcRenderer.invoke('obsidian:chooseVault'), clear: () => ipcRenderer.invoke('obsidian:clear') },
   apps: { config: () => ipcRenderer.invoke('apps:config'), setMode: (m) => ipcRenderer.invoke('apps:setMode', m), setBlocked: (l) => ipcRenderer.invoke('apps:setBlocked', l), list: () => ipcRenderer.invoke('apps:list'), add: () => ipcRenderer.invoke('apps:add'), remove: (name) => ipcRenderer.invoke('apps:remove', name) },
   control: { get: () => ipcRenderer.invoke('control:get'), set: (patch) => ipcRenderer.invoke('control:set', patch), revoke: () => ipcRenderer.invoke('control:revoke'), onPanic: (cb) => ipcRenderer.on('control:panic', () => cb()) },

@@ -35,7 +35,7 @@ function fakeServer(port = 0) {
       if (req.url.endsWith('/v1/messages')) {
         const ev = (type, o) => `event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`;
         const hadResult = j.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result'));
-        const start = ev('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: j.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 40, output_tokens: 1 } } });
+        const start = ev('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: j.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 40, cache_read_input_tokens: 30, output_tokens: 1 } } });
         if (!hadResult) {
           return sse([start,
             ev('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }),

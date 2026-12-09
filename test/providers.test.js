@@ -98,6 +98,13 @@ test('Anthropic: thinking + tool use, raw blocks replayed unchanged with the too
     assert.equal(asst.content[0].signature, 'SIG123');
     assert.equal(b2.messages[2].content[0].type, 'tool_result');
     assert.equal(b2.messages[2].content[0].tool_use_id, 'toolu_1');
+    // tool requests leave thinking to Claude; plain chat asks for low effort
+    assert.equal(b1.output_config, undefined);
+    await collect(P.stream({ model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'hi' }], tools: null }));
+    assert.equal(seen.filter((x) => x.url.endsWith('/v1/messages'))[2].body.output_config.effort, 'low');
+    // cache reads are counted on their own, so /usage can show them
+    assert.equal(P.usageToday().by.anthropic.cached, 90);
+    assert.equal(P.usageToday().by.anthropic.in, 210);
   } finally { srv.close(); }
 });
 

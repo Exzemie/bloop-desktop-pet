@@ -1,6 +1,18 @@
 # Changelog
 
 ## Unreleased
+- Long-term memory, Hermes-style: the AI keeps short notes about you (`USER.md`) and its own notes (`MEMORY.md`) between chats, and edits them with a new `memory` tool.
+- Skills: after finishing a multi-step task, the AI saves the steps that worked as a recipe and reuses it next time (`skill` tool).
+- `/memory`, `/memory open`, `/memory forget`.
+- Fewer tokens: the system prompt is about half as long; Claude uses low thinking effort for plain chat (unless an effort is set); old tool results on long cloud tasks are shortened in one step; `/usage` shows the share of input read from cache.
+- After a task of five or more tool calls, Bloop is reminded once to save the steps as a skill.
+- Past chats are saved on this computer for 90 days and searchable by the AI (`search_chats`); off switch in Settings > AI.
+- Long chats keep a short running summary of the messages that drop off, instead of losing them.
+- Scheduled tasks: "every weekday at 8:00, tell me the weather" (`schedule_task` tool, always confirmed); `/tasks`.
+- Helper model: a cheaper model for summaries, random thoughts and fortunes, and optionally for chat that needs no tools.
+- `more_tools`: when the keyword guess misses, the AI loads the tool group it needs.
+- The chat loop moved from `main.js` to `agent.js`, with tests that drive it with a scripted fake AI.
+- Fewer tokens: the time and to-do list moved out of the system prompt, and old messages drop off in steps, so the start of each request stays identical and prompt caching (cloud) or prefix reuse (Ollama) applies.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.

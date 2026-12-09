@@ -55,7 +55,7 @@ Click Bloop to open chat, then press **SET** at the top (or type `/settings`, or
 
 | | |
 |-|-|
-|**AI brain**|Local or cloud provider, API key, model, thinking effort or creativity, reply length, personality, reply style, custom instructions, memory, cloud safety and a daily limit|
+|**AI brain**|Local or cloud provider, API key, model, helper model, thinking effort or creativity, reply length, personality, reply style, custom instructions, memory, saved chats, cloud safety and a daily limit|
 |**Body**|Size (50 to 200%), opacity, walking speed|
 |**Look and color**|Look (twelve of them), drawn as pixel / dots / line art, theme (Classic, Paper, Ember, TTY), pattern, fur or casing color (any color), dot color (eyes and mono), accent color|
 |**Behavior**|Wander, random antics, AI thoughts, react to typing and scrolling, listen to music, peek mode, nap when you're away, hunger and mood|
@@ -233,6 +233,8 @@ automatic fallback to another Claude model if one declines a request. Claude ign
 |`/sound on\|off`|The synthesized voice (each look has its own)|
 |`/roll 2d6` `/flip` `/8ball <question>` `/rps` `/guess` `/fortune` `/joke`|Dice, coin, magic 8-ball, games|
 |`/name <you>`|It uses your name in reminders|
+|`/memory` `/memory open` `/memory forget`|What Bloop remembers about you and its saved skills; edit the files; wipe the memory and saved chats|
+|`/tasks` `/tasks remove <n>`|Things Bloop does by itself on a schedule|
 |`/obsidian` `/obsidian off`|Connect or disconnect an Obsidian vault|
 |`/apps …`|Which apps the AI may open (see below)|
 |`/control` `/control on\|off\|revoke`|Computer-control status and switches|
@@ -263,6 +265,48 @@ never overwrites an existing note and the AI cannot choose arbitrary filesystem 
 
 **Obsidian.** Type `/obsidian` and choose your vault folder. Bloop can list, search and read Markdown notes in that
 vault, and create a new `.md` note after a confirmation. It never overwrites one. `/obsidian off` disconnects it.
+
+**Memory and skills.** Bloop keeps a small long-term memory between chats, in plain Markdown you can read and edit
+(`/memory open`):
+
+* `USER.md`: what it knows about you ("prefers short answers", "works night shifts").
+* `MEMORY.md`: its own notes, such as your setup and lessons from tasks ("Spotify is installed; the focus playlist is
+  pinned").
+* `skills/`: step-by-step recipes it writes after finishing a multi-step task, or after you correct how it did one.
+  Next time a task matches, it loads the recipe and follows it, so repeat tasks take fewer steps and fewer tokens.
+
+The AI saves these by itself, and each save shows in the chat. Both memory files are kept small on purpose (about
+2,200 and 1,400 characters) because they go into every request, so Bloop merges and prunes old entries. Memory is
+read once per chat: edits apply from the next chat (`/clear`). Anything that tries to change Bloop's rules or skip
+confirmations is refused, memory never counts as permission for an action, and once Bloop has read a web page, file or
+the screen, every save asks you first. `/memory forget` wipes the memory (skills stay until you delete them).
+
+**Past chats.** Each question and answer is saved on this computer (one file a day, kept 90 days), so "what did we
+decide about the trip?" works: Bloop searches them with its `search_chats` tool instead of sending old chats with every
+message. Turn it off in Settings > AI > Save chats. Within a long chat, messages that drop off the end are folded into a
+short running summary, so the thread is kept for a fraction of the tokens.
+
+**Scheduled tasks.** Ask "every weekday at 8:00, tell me the weather" or "in 20 minutes remind me to stretch". Bloop
+asks you first, and at that time runs the request as if you had typed it; every action still asks as usual. A repeat
+missed while the computer slept runs once when it wakes. `/tasks` lists them, `/tasks remove 2` deletes one.
+
+**Helper model.** Settings > AI > Helper model takes a cheaper, faster model (a Haiku or "mini" model, or a small
+Ollama model). It does the side jobs (summaries, random thoughts, fortunes) and, with **Helper answers plain chat** on,
+answers chat that needs no tools. Anything that might need a tool stays on the main model.
+
+**Loading more tools.** To keep requests small, Bloop sends only the tools a message seems to need. If that guess
+misses, the AI can load a group itself (web, notes, Obsidian, apps, computer, schedule) with its `more_tools` tool.
+
+**Using fewer tokens.** The opening part of every request (Bloop's instructions and its memory) stays the same from
+message to message. The time and your to-do list ride on your latest message, and old messages drop off a few at a
+time. Because the opening part repeats exactly, cloud providers that cache prompts (Claude, OpenAI, and others) charge
+much less to re-read it, and Ollama skips re-reading it, so replies start faster on slower PCs. `/usage` shows how
+much of the input came from the cache. Also:
+
+* With Claude, plain chat (no tools needed) asks for low thinking effort, unless you picked an effort in Settings.
+* On long cloud tasks, old tool results (page text, search results) are shortened once the request gets big.
+* After a task of five or more steps, Bloop is reminded once to save the steps as a skill (it asks you first if it
+  read a page, file or the screen along the way).
 
 **Web search and Bloop Browser.**
 
@@ -364,6 +408,9 @@ a vault containing secrets you do not want the local model to read.
 * Follow Claude Code (off by default): Bloop looks only at the newest entry of Claude Code's own session files in `~/.claude/projects`, to tell what kind of step it is on. It reads no conversation text, keeps nothing, and sends nothing anywhere.
 * Bloop opens one local-only port (47321) for the optional coding-agent pings, and talks to Ollama on your own
   machine. Requests to that port from web pages are refused.
+* Memory, skills, saved chats and scheduled tasks live in the `memory` folder in the app's data folder (`/memory open`).
+  Memory and skills are sent with your messages to whichever AI brain you use; past chats only when Bloop searches them.
+  Saved chats are deleted after 90 days and can be turned off in Settings. `/memory forget` wipes the memory and chats.
 * Your settings live in a small `state.json` in the app's data folder. It is written atomically with a rolling backup,
   so a crash mid-save cannot wipe your to-dos, reminders or bond level.
 
@@ -438,7 +485,9 @@ Bloop also mentions a new version once (Settings > Check for updates daily).
 
 | File | What lives there |
 |-|-|
-|`main.js`|Electron main process: the window, tray, saving, the chat loop and the AI's tools|
+|`main.js`|Electron main process: the window, tray, saving and the AI's tools|
+|`agent.js`|The chat loop: picks the tools, runs what the AI asks for, repeats until it answers (tested without Electron)|
+|`memory.js` `schedule.js`|Long-term memory, skills and past chats; scheduled tasks|
 |`providers.js`|Every AI brain (Ollama, LM Studio, Claude via the Anthropic SDK, OpenAI-compatible clouds), API keys, usage|
 |`control.js`|Computer control and its permission checks|
 |`renderer.js`|Behavior, chat, commands, settings, music, care|
