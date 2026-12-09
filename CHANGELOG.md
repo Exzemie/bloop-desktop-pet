@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **New logo: the mono cat.** The app icon (installers) is the dot-matrix mono cat on a black rounded square, and the tray icon is the same cat in pixels, both drawn from the pet's own sprite.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.
