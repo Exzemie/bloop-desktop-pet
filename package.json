@@ -1,6 +1,6 @@
 {
   "name": "bloop-desktop-pet",
-  "version": "3.12.0",
+  "version": "3.12.1",
   "description": "Bloop desktop pet with local or cloud AI, web search, isolated browser automation, permissioned computer control, and safety boundaries",
   "main": "main.js",
   "scripts": {
