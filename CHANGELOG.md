@@ -157,4 +157,5 @@
 - Screenshots for computer control are 1024 pixels wide (was 1280): about a third fewer image tokens.
 - Shorter tool descriptions for memory, skills, scheduling, chat search and app launching.
 - Fixed: taking longer than 90 seconds to answer a permission dialog no longer cancels the request as "stopped responding".
+- Skills track how often and how recently they were used (shown in Settings). A skill unused for 60 days rests outside the prompt until used again, the skill list is only sent with requests that may need tools, and Bloop fixes a skill whose steps no longer work.
 - Fewer tokens: the time and to-do list moved out of the system prompt, and old messages drop off in steps, so the start of each request stays identical and prompt caching (cloud) or prefix reuse (Ollama) applies.

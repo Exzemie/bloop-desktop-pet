@@ -276,6 +276,9 @@ vault, and create a new `.md` note after a confirmation. It never overwrites one
   pinned").
 * `skills/`: step-by-step recipes it writes after finishing a multi-step task, or after you correct how it did one.
   Next time a task matches, it loads the recipe and follows it, so repeat tasks take fewer steps and fewer tokens.
+  If a recipe's steps stop working, Bloop finishes another way and saves the corrected steps. The list of skills is
+  sent only with requests that may need tools, and a skill unused for 60 days rests outside the prompt until it is
+  used again. Settings shows how often and how recently each skill was used.
 
 The AI saves these by itself, and each save shows in the chat. Both memory files are kept small on purpose (about
 2,200 and 1,400 characters) because they go into every request, so Bloop merges and prunes old entries. Memory is
