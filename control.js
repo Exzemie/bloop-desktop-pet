@@ -23,7 +23,9 @@ const os = require('os');
 const path = require('path');
 
 const PLATFORM = process.platform; // win32 | darwin | linux
-const SHOT_MAX_W = 1280;
+// 1024 wide is what Anthropic recommends for computer use: clicks stay accurate and each screenshot costs
+// about a third fewer image tokens than 1280 (it matters most for local vision models with small context windows).
+const SHOT_MAX_W = 1024;
 const MODES = ['off', 'once', 'always', 'allow'];
 const DEFAULT_POLICY = { enabled: true, mouse: 'once', keyboard: 'once', screen: 'once', system: 'once', shell: 'always', danger: 'always', submit: 'task', autonomy: 'task', aiReview: false, reviewModel: '' };
 
@@ -222,7 +224,7 @@ module.exports = function createControl(deps) {
   };
 
   // ------------------------------------------------------------- geometry
-  // Coordinates the model uses are in the screenshot's pixel space (max 1280 wide, primary display).
+  // Coordinates the model uses are in the screenshot's pixel space (max SHOT_MAX_W wide, primary display).
   function geom() {
     const d = screen.getPrimaryDisplay();
     const w = Math.min(SHOT_MAX_W, d.size.width);

@@ -149,10 +149,11 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     return c.usage;
   }
   let usageDirty = false;
-  function record(pid, inTok, outTok, requests) {
+  // cached = how much of inTok the provider read from its prompt cache (billed at a discount)
+  function record(pid, inTok, outTok, requests, cached) {
     const u = usageToday();
     const r = u.by[pid] || (u.by[pid] = { req: 0, in: 0, out: 0 });
-    r.req += requests || 0; r.in += inTok || 0; r.out += outTok || 0;
+    r.req += requests || 0; r.in += inTok || 0; r.out += outTok || 0; r.cached = (r.cached || 0) + (cached || 0);
     if (!usageDirty) { usageDirty = true; setTimeout(() => { usageDirty = false; persist(); }, 2000); }
   }
   function cloudRequestsToday() {
@@ -459,7 +460,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
         let j;
         try { j = JSON.parse(data); } catch { continue; }
         if (j.error) throw new ProviderError(friendly(p, j.error.code || 0, j.error.message || JSON.stringify(j.error)));
-        if (j.usage) record(p.id, j.usage.prompt_tokens || 0, j.usage.completion_tokens || 0, 0);
+        if (j.usage) record(p.id, j.usage.prompt_tokens || 0, j.usage.completion_tokens || 0, 0, (j.usage.prompt_tokens_details || {}).cached_tokens || 0);
         const ch = j.choices && j.choices[0];
         const d = ch && ch.delta;
         if (!d) continue;
@@ -499,7 +500,9 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     const client = await anthropicClient(p);
     const { system, messages: msgs } = toAnthropic(messages);
     if (!msgs.length) throw new ProviderError('There is nothing to send yet.');
-    const opts = { thinking: true, effort: !!c.effort, fallbacks: CLAUDE_FALLBACK.test(model), cache: true, eager: true };
+    // Plain chat (no tools) needs little thinking, and output tokens cost the most. The user's own effort setting wins.
+    const effort = c.effort || (tools && tools.length ? '' : 'low');
+    const opts = { thinking: true, effort: !!effort, fallbacks: CLAUDE_FALLBACK.test(model), cache: true, eager: true };
     for (let attempt = 0; attempt < 6; attempt++) {
       const betas = [];
       const params = { model, max_tokens: 32000, messages: msgs };
@@ -511,7 +514,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
         params.thinking = { type: 'adaptive', ...(wantThink ? { display: 'summarized' } : {}), block_binding: { prefix_mismatch_behavior: 'drop_block' } };
         betas.push('thinking-binding-controls-2026-08-01');
       }
-      if (opts.effort) params.output_config = { effort: c.effort };
+      if (opts.effort) params.output_config = { effort };
       if (opts.fallbacks) { params.fallbacks = 'default'; betas.push('server-side-fallback-2026-07-01'); }
       if (tools && tools.length) {
         params.tools = tools.map((t) => ({ name: t.function.name, description: t.function.description || '', input_schema: t.function.parameters || { type: 'object', properties: {} },
@@ -522,11 +525,12 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
       const json = {}; // tool_use block index -> streamed JSON text
       try {
         const stream = client.beta.messages.stream(params, { signal });
-        let inTok = 0, outTok = 0;
+        let inTok = 0, outTok = 0, cachedTok = 0;
         for await (const ev of stream) {
           if (ev.type === 'message_start') {
             const u = ev.message.usage || {};
             inTok = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+            cachedTok = u.cache_read_input_tokens || 0;
           } else if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') {
             json[ev.index] = '';
           } else if (ev.type === 'content_block_delta') {
@@ -539,7 +543,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
           }
         }
         const final = await stream.finalMessage();
-        record(p.id, inTok, outTok, 1);
+        record(p.id, inTok, outTok, 1, cachedTok);
         const raw = final.content;
         const uses = [];
         raw.forEach((b, i) => {
