@@ -137,7 +137,7 @@
 ## 3.12.1
 - **New logo: the mono cat.** The app icon (installers) is the dot-matrix mono cat on a black rounded square, and the tray icon is the same cat in pixels, both drawn from the pet's own sprite.
 
-## 3.13.0
+## 4.0.0
 - Long-term memory, Hermes-style: the AI keeps short notes about you (`USER.md`) and its own notes (`MEMORY.md`) between chats, and edits them with a new `memory` tool.
 - Skills: after finishing a multi-step task, the AI saves the steps that worked as a recipe and reuses it next time (`skill` tool).
 - `/memory`, `/memory open`, `/memory forget`.
