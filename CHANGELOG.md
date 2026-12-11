@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Fewer Enter prompts.** In a task the AI safety check approved, each Enter now goes to the check too (with the text Bloop just typed) instead of always asking you, so searches and similar steps run on their own. Requests about buying, messaging, posting or deleting still always ask.
+- **Safer safety check:** the word "allow" is removed from the step before the check reads it, so typed or on-screen text can't hand it its answer.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.

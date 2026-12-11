@@ -159,7 +159,12 @@ module.exports = function createControl(deps) {
     const taskOk = !!(activeTask && activeTask.approved);
     if (risk === 'submit') {
       if (p.submit === 'off') return 'Pressing Enter / submitting is blocked in Settings > Computer control, so this was not done.';
-      if (p.submit === 'task' && taskOk && !activeTask.byReview) return null;
+      if (p.submit === 'task' && taskOk) {
+        if (!activeTask.byReview) return null;
+        // a task the safety check approved: the check approves each Enter too, seeing what was just typed
+        const typed = activeTask.lastTyped ? ' what was just typed: "' + trunc(activeTask.lastTyped, 300) + '"' : '';
+        if (await aiApproves('Press Enter to submit' + typed + '.\n' + detail)) { autoNote = ' (Enter approved automatically by the safety check.)'; return null; }
+      }
     }
     const danger = risk === 'danger' || risk === 'submit';
     if (risk === 'danger' && p.danger === 'off') return 'Risky actions are blocked in Settings > Computer control, so this was not done.';
@@ -186,8 +191,8 @@ module.exports = function createControl(deps) {
     if (ctx.task.denied) return 'Cancelled by the user; do not use computer control for this request.';
     const auto = ['mouse', 'keyboard', 'screen', 'system'].filter((c) => p[c] === 'once');
     if (!auto.length) return null; // everything is "ask every time" or off, so there is nothing to pre-approve
-    // A task the check approved still asks before Enter, so it only has to judge the request itself.
-    if (await aiApproves('Work on exactly this request by itself: look at the screen, move and click the mouse, scroll and type. Pressing Enter, risky shortcuts, opening programs and commands still ask the user separately.')) {
+    // Each Enter in a task the check approved is checked again, so here it only has to judge the request itself.
+    if (await aiApproves('Work on exactly this request by itself: look at the screen, move and click the mouse, scroll and type. Each Enter is checked again separately; risky shortcuts, opening programs and commands still ask the user.')) {
       ctx.task.approved = true;
       ctx.task.byReview = true;
       autoNote = ' (The safety check approved this task automatically.)';
@@ -564,7 +569,9 @@ module.exports = function createControl(deps) {
           const risky = /[\r\n]/.test(text);
           const deny = await authorize('keyboard', risky ? 'submit' : 'safe', 'Let Bloop type for you?', 'Bloop will type this into the focused window:\n\n' + trunc(text, 400) + (risky ? '\n\n(contains Enter, which can submit or run what is typed)' : ''));
           if (deny) return T(deny);
-          return T((await doType(text)) || 'Typed ' + text.length + ' characters.');
+          const typeErr = await doType(text);
+          if (!typeErr && activeTask) activeTask.lastTyped = text; // shown to the safety check when Enter follows
+          return T(typeErr || 'Typed ' + text.length + ' characters.');
         }
         case 'press_keys': {
           const parsed = parseKeys(a.keys);

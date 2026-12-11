@@ -1035,6 +1035,8 @@ const REVIEW_RULES = 'You are a strict safety checker for a desktop assistant. D
 const NEVER_AUTO = /\b(buy|buying|bought|order|purchase|pay|paying|payment|checkout|book|booking|subscribe|sign ?up|log ?in|sign ?in|password|e-?mail|message|messages|dm|chat with|reply|send|sending|post|posting|tweet|comment|share|upload|publish|delete|remove|erase|wipe|uninstall|transfer|donate|bank|card)\b/i;
 async function reviewAction({ request, action, model, provider }) {
   if (NEVER_AUTO.test(String(request))) return false;
+  // the step can quote typed or on-screen text; take out the answer word so that text can't hand the check its reply
+  action = String(action).replace(/allow/gi, '[removed]');
   const local = control.getPolicy().reviewModel; // a small local model, if the user picked one
   const pid = local ? 'ollama' : provider || providers.active();
   if (local) model = local;
