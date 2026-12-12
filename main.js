@@ -1040,19 +1040,26 @@ async function reviewAction({ request, action, model, provider }) {
   const local = control.getPolicy().reviewModel; // a small local model, if the user picked one
   const pid = local ? 'ollama' : provider || providers.active();
   if (local) model = local;
-  if (providers.checkLimit(pid)) return false;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort('timeout'), 20000);
-  let out = '';
-  try {
-    const messages = [{ role: 'system', content: REVIEW_RULES },
-      { role: 'user', content: '<request>\n' + String(request).slice(0, 1500) + '\n</request>\n<action>\n' + String(action).slice(0, 1500) + '\n</action>' }];
-    for await (const obj of providers.stream({ provider: pid, model, messages, tools: null, think: false, temperature: 0, signal: ctrl.signal })) {
-      if (obj.message && obj.message.content) out += obj.message.content;
-      if (obj.done || out.length > 200) break;
-    }
-  } catch { return false; } finally { clearTimeout(timer); }
-  return /^\W*allow\b/i.test(out.replace(/<think>[\s\S]*?<\/think>/gi, '').trim());
+  const messages = [{ role: 'system', content: REVIEW_RULES },
+    { role: 'user', content: '<request>\n' + String(request).slice(0, 1500) + '\n</request>\n<action>\n' + String(action).slice(0, 1500) + '\n</action>' }];
+  // A cloud router (e.g. openrouter/free) sometimes hands the request to a model that stalls; one quick retry
+  // usually lands on another. Local models get the whole 20 s, since loading one can take a while.
+  const deadline = Date.now() + 20000;
+  for (const ms of providers.isCloud(pid) ? [8000, 12000] : [20000]) {
+    if (providers.checkLimit(pid)) return false;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort('timeout'), Math.max(1000, Math.min(ms, deadline - Date.now())));
+    let out = '';
+    try {
+      for await (const obj of providers.stream({ provider: pid, model, messages, tools: null, think: false, temperature: 0, signal: ctrl.signal })) {
+        if (obj.message && obj.message.content) out += obj.message.content;
+        if (obj.done || out.length > 200) break;
+      }
+    } catch { out = ''; } finally { clearTimeout(timer); }
+    const reply = out.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (reply) return /^\W*allow\b/i.test(reply); // only no answer (stall or error) is retried, never an ASK
+  }
+  return false;
 }
 
 const control = require('./control')({

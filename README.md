@@ -376,7 +376,7 @@ back where you left it. Pointing (`mouse_move`) moves only Bloop's cursor.
   It covers computer-control steps and opening websites, Bloop Browser pages, web searches and new notes (never form
   submits or launching apps). If the step is clearly what you asked for and harmless, it runs without asking and the chat
   notes "Approved automatically by the safety check". If the check says no, is unsure, fails or takes over 20 s, you
-  are asked as usual. In a task it approved, it also checks each Enter (with the text Bloop just typed), so searches and
+  are asked as usual (a cloud AI that gives no answer in 8 s gets one retry within those 20 s). In a task it approved, it also checks each Enter (with the text Bloop just typed), so searches and
   similar steps run on their own. It never approves risky actions, shell commands, reading your clipboard, or Enter when Enter is set to
   ask every time. Small local models are cautious and sometimes ask when they didn't need to; that is the safe way to
   be wrong.

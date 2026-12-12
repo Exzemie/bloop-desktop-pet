@@ -2,6 +2,7 @@
 
 ## Unreleased
 - **Fewer Enter prompts.** In a task the AI safety check approved, each Enter now goes to the check too (with the text Bloop just typed) instead of always asking you, so searches and similar steps run on their own. Requests about buying, messaging, posting or deleting still always ask.
+- **Steadier safety check on cloud AIs:** if the cloud AI gives no answer within 8 seconds (a free router sometimes picks a model that stalls), the check asks once more, still within 20 seconds in total. An answer of "ask" is never retried.
 - **Safer safety check:** the word "allow" is removed from the step before the check reads it, so typed or on-screen text can't hand it its answer.
 
 ## 3.1.0
