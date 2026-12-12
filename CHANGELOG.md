@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Fewer Enter prompts in games and follow-ups.** The safety check now knows that submitting a guess, an answer or a search on the page you asked about isn't "sending" anything, so Wordle and Krillion answers go through. Short follow-ups like "again" or "another one" now come with your earlier requests, so the check knows what they mean. Messages, posts, sign-ups and purchases still ask.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.

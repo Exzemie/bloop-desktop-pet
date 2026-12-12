@@ -130,7 +130,11 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
       const maxRounds = taskMode ? pol.maxSteps || 40 : MAX_ROUNDS; // task mode: the user's "Max steps per task" setting
       let toolSet = noTools ? [] : selectTools(latestUserRequest, recentTools, taskMode, cloud).filter((t) => withMemory || !MEMORY_TOOLS.has(t.function.name));
       const useTools = caps.tools && toolSet.length > 0;
-      const task = { approved: false, denied: false, request: String(latestUserRequest || '') };
+      // A short follow-up ("again", "another one") means nothing on its own, so the safety check also gets the requests before it.
+      const asked = Array.isArray(messages) ? messages.filter((m) => m && m.role === 'user' && typeof m.content === 'string').map((m) => m.content.trim().slice(0, 300)) : [];
+      const now = String(latestUserRequest || '');
+      const before = now.trim().length <= 60 ? asked.slice(-4, -1) : [];
+      const task = { approved: false, denied: false, request: before.length ? 'Earlier requests, oldest first: ' + before.map((r) => JSON.stringify(r)).join(', ') + '\nNow: ' + now : now };
       const recentCalls = [];
       let screen = '', looked = false; // the latest screenshot, and whether one was taken since the last action
       let skillTouched = false; // the skill tool was used, or the reminder to save one was already given
