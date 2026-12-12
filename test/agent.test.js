@@ -160,3 +160,15 @@ test('task mode stops after the user\'s max steps', async () => {
   await t.chat(convo('click around'));
   assert.match(t.out(), /I stopped after 10 steps/);
 });
+
+test('a short follow-up gives the safety check the requests before it; a full request stands alone', async () => {
+  const seen = [];
+  const runTool = async (n, args, ctx) => { seen.push(ctx.task.request); return { text: n + ' ok' }; };
+  const history = (...texts) => [{ role: 'system', content: 'You are Bloop.' }, ...texts.flatMap((t, i) => (i ? [{ role: 'assistant', content: 'ok' }] : []).concat({ role: 'user', content: t }))];
+  let t = setup([call('mouse_click', { x: 1, y: 1 }), say('Done.')], { runTool });
+  await t.chat(history('Complete the wordle, it\'s on my screen', 'again', 'another one'));
+  assert.equal(seen.pop(), 'Earlier requests, oldest first: "Complete the wordle, it\'s on my screen", "again"\nNow: another one');
+  t = setup([call('mouse_click', { x: 1, y: 1 }), say('Done.')], { runTool });
+  await t.chat(history('Complete the wordle, it\'s on my screen', 'Now open my downloads folder and sort the files by date, newest first please'));
+  assert.equal(seen.pop(), 'Now open my downloads folder and sort the files by date, newest first please');
+});
