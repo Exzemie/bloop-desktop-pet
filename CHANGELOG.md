@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Hold the Copilot key to talk** (Windows): Settings > System > *Hold the Copilot key to talk to me*. Hold the key, speak, let go, and Bloop sends what you said. Speech is turned into text on your computer with Whisper (English), on the graphics chip when it can; the audio is never saved or sent. The speech model (about 80 MB) downloads once from Hugging Face. While it's on, the Copilot key no longer opens Copilot.
 - **Fewer Enter prompts.** In a task the AI safety check approved, each Enter now goes to the check too (with the text Bloop just typed) instead of always asking you, so searches and similar steps run on their own. Requests about buying, messaging, posting or deleting still always ask.
 - **Steadier safety check on cloud AIs:** if the cloud AI gives no answer within 8 seconds (a free router sometimes picks a model that stalls), the check asks once more, still within 20 seconds in total. An answer of "ask" is never retried.
 - **Adjustable step limit:** Settings > Computer control > *Max steps per task* (10 to 200, default 40) sets how many steps Bloop takes on a task by itself before it stops and asks you to say "continue".

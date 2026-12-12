@@ -457,6 +457,14 @@ ipcMain.handle('input:enable', (_e, on) => {
   return { ok: true };
 });
 
+// Hold the Copilot key to talk (Windows, see talk.js). Off until turned on in Settings.
+const talk = require('./talk')({ onEvent: (ev) => { if (win && !win.isDestroyed()) win.webContents.send('talk:event', ev); } });
+ipcMain.handle('talk:enable', (_e, on) => {
+  if (on) return talk.start();
+  talk.stop();
+  return { ok: true };
+});
+
 // ---------------------------------------------------------------------------
 // Local status endpoint for AI coding agents:  POST /working  /done  /idle
 // Bound to 127.0.0.1 only. Anything that can run `curl` on an event can use it.
@@ -1243,4 +1251,4 @@ app.whenReady().then(() => {
 });
 app.on('second-instance', () => showWin());
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { mcp.stopAll(); globalShortcut.unregisterAll(); stopInput(); agentWatch.stop(); try { media.stop(); } catch { /* ignore */ } });
+app.on('will-quit', () => { mcp.stopAll(); globalShortcut.unregisterAll(); stopInput(); talk.stop(); agentWatch.stop(); try { media.stop(); } catch { /* ignore */ } });
