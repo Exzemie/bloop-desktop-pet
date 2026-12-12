@@ -1,7 +1,6 @@
 # Changelog
 
 ## Unreleased
-- **Fewer Enter prompts in games and follow-ups.** The safety check now knows that submitting a guess, an answer or a search on the page you asked about isn't "sending" anything, so Wordle and Krillion answers go through. Short follow-ups like "again" or "another one" now come with your earlier requests, so the check knows what they mean. Messages, posts, sign-ups and purchases still ask.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.
@@ -168,3 +167,6 @@
 - **Adjustable step limit:** Settings > Computer control > *Max steps per task* (10 to 200, default 40) sets how many steps Bloop takes on a task by itself before it stops and asks you to say "continue".
 - **Fewer false "I keep repeating the same action" stops.** Taking screenshots, waiting, and pressing the same key a few times in a row (like backspace to clear a word) no longer count as a loop. Bloop now stops only when the same action fails the same way three times, or when it does the same thing three times on a screen that hasn't changed, which the old check missed.
 - **Safer safety check:** the word "allow" is removed from the step before the check reads it, so typed or on-screen text can't hand it its answer.
+
+## 4.1.1
+- **Fewer Enter prompts in games and follow-ups.** The safety check now knows that submitting a guess, an answer or a search on the page you asked about isn't "sending" anything, so Wordle and Krillion answers go through. Short follow-ups like "again" or "another one" now come with your earlier requests, so the check knows what they mean. Messages, posts, sign-ups and purchases still ask.
