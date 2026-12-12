@@ -85,11 +85,34 @@ test('safety check can approve a whole task', async () => {
   assert.strictEqual(asked(), 0);
 });
 
-test('a task the safety check approved still asks before pressing Enter', async () => {
-  const { c, asked } = make({ enabled: true, keyboard: 'once', autonomy: 'task', submit: 'task', aiReview: true }, async () => true);
-  const ctx = task('type hello in notepad');
+test('in a task the safety check approved, each Enter goes to the check with what was typed', async () => {
+  const seen = [];
+  // approve the task, refuse the Enter (a "yes" would press a real Enter key during the test)
+  const review = async (q) => { seen.push(q.action); return !/Press Enter/.test(q.action); };
+  const { c, asked } = make({ enabled: true, keyboard: 'once', autonomy: 'task', submit: 'task', aiReview: true }, review);
+  const ctx = task('search youtube for lofi');
+  ctx.task.lastTyped = 'lofi';
   const r = await c.runTool('press_keys', { keys: 'enter' }, ctx);
   assert.ok(ctx.task.byReview);
+  assert.match(seen[1], /Press Enter to submit what was just typed: "lofi"/);
   assert.match(r.text, /Cancelled/);
   assert.strictEqual(asked(), 1);
+});
+
+test('Enter blocked in Settings is never sent to the safety check', async () => {
+  let calls = 0;
+  const { c } = make({ enabled: true, keyboard: 'once', autonomy: 'task', submit: 'off', aiReview: true }, async () => { calls++; return true; });
+  const ctx = task('search youtube for lofi');
+  ctx.task.approved = true; // as if the user clicked "Allow this task"
+  const r = await c.runTool('press_keys', { keys: 'enter' }, ctx);
+  assert.match(r.text, /blocked/); // submit: off still wins, and nothing was pressed
+  assert.strictEqual(calls, 0);
+});
+
+test('max steps per task defaults to 40 and is kept between 10 and 200', () => {
+  assert.strictEqual(make({ enabled: true }).c.getPolicy().maxSteps, 40);
+  assert.strictEqual(make({ enabled: true, maxSteps: 75 }).c.getPolicy().maxSteps, 75);
+  assert.strictEqual(make({ enabled: true, maxSteps: 5000 }).c.getPolicy().maxSteps, 200);
+  assert.strictEqual(make({ enabled: true, maxSteps: 1 }).c.getPolicy().maxSteps, 10);
+  assert.strictEqual(make({ enabled: true, maxSteps: '99' }).c.getPolicy().maxSteps, 40);
 });

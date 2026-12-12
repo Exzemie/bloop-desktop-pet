@@ -36,6 +36,11 @@ contextBridge.exposeInMainWorld('pet', {
   onMenuAction: (cb) => ipcRenderer.on('menu:action', (_e, a) => cb(a)),
   onAgentStatus: (cb) => ipcRenderer.on('agent:status', (_e, s, agent) => cb(s, agent)),
   agentWatch: (on) => ipcRenderer.invoke('agent:watch', on),
+  platform: process.platform,
+  talk: {
+    enable: (on) => ipcRenderer.invoke('talk:enable', on),
+    onEvent: (cb) => ipcRenderer.on('talk:event', (_e, ev) => cb(ev)),
+  },
   input: {
     enable: (on) => ipcRenderer.invoke('input:enable', on),
     onKey: (cb) => ipcRenderer.on('input:key', () => cb()),

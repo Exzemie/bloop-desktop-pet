@@ -44,7 +44,11 @@
       "!dist/**",
       "!test/**",
       "!scripts/**",
-      "!*.vbs"
+      "!*.vbs",
+      "!node_modules/onnxruntime-node/**",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/sharp/**",
+      "!node_modules/@img/**"
     ],
     "win": {
       "target": "nsis"
@@ -88,6 +92,7 @@
     "url": "https://github.com/Exzemie/bloop-desktop-pet/issues"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.8.0"
+    "@anthropic-ai/sdk": "^1.8.0",
+    "@huggingface/transformers": "^3.8.1"
   }
 }

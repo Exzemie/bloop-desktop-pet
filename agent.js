@@ -6,8 +6,9 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
   // Bookkeeping tools: they do not count as progress on the user's task and get a quiet label in the chat.
   const QUIET_TOOLS = new Set([...MEMORY_TOOLS, 'more_tools']);
   const MORE_TOOLS = { type: 'function', function: { name: 'more_tools', description: 'Load more of your tools for this request when none of the ones you have fit the task. Groups: web (search, read and open websites), notes (Bloop notes, clipboard, the time), obsidian (the Obsidian vault), apps (open apps), computer (screen, mouse, keyboard, volume, files, commands; works only if the user turned computer control on), schedule (do something later or on a repeat), mcp (tools from the user\'s own MCP servers, if they set any up).', parameters: { type: 'object', properties: { group: { type: 'string', enum: ['web', 'notes', 'obsidian', 'apps', 'computer', 'schedule', 'mcp'] } }, required: ['group'] } } };
+  // Tools that only look (never change anything): repeating them is not a loop.
+  const LOOK_TOOLS = new Set(['screen_capture', 'wait', 'list_windows', 'read_clipboard', 'get_local_time']);
   const MAX_ROUNDS = 14;        // tool rounds per request in "step" mode
-  const MAX_TASK_ROUNDS = 40;   // tool rounds per request when Bloop works on tasks by itself
   const AGENT_RULES = 'AUTONOMOUS TASK MODE. When the user gives you a goal that needs the computer, carry it out yourself from start to finish. Do not ask for permission, do not ask what to do next, and do not stop to describe a plan. Work in a loop: (1) screen_capture to see the current state, (2) take the single best next action (click, type_text, press_keys, launch_app, open_website, open_path, set_volume...), (3) screen_capture again to verify it worked, (4) repeat until the goal is done. Prefer a direct tool over clicking when one exists. If a step fails, look again and try a different approach; if you are still stuck after two attempts, stop and say exactly what blocked you. Only ask the user a question when information is missing, or when the action is irreversible and the goal does not clearly authorize it (buying, sending a message, deleting). Keep your own text between actions to a few words. When the goal is complete, reply with one or two sentences on what you did. If screen_capture says this model cannot see images, work with keyboard shortcuts, launch_app, open_website and open_path instead of clicking.';
   const STEP_RULES = 'Do one small step at a time, and tell the user what you did after each action.';
   // Keep long tool loops inside the context window: shrink old tool output, keep the recent turns intact.
@@ -126,11 +127,12 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
       const recentTools = Array.isArray(messages) && messages.slice(-4).some((m) => m && m.role === 'assistant' && /\[Bloop \//.test(String(m.content || '')));
       const pol = control.getPolicy();
       const taskMode = pol.enabled && pol.autonomy === 'task';
-      const maxRounds = taskMode ? MAX_TASK_ROUNDS : MAX_ROUNDS;
+      const maxRounds = taskMode ? pol.maxSteps || 40 : MAX_ROUNDS; // task mode: the user's "Max steps per task" setting
       let toolSet = noTools ? [] : selectTools(latestUserRequest, recentTools, taskMode, cloud).filter((t) => withMemory || !MEMORY_TOOLS.has(t.function.name));
       const useTools = caps.tools && toolSet.length > 0;
       const task = { approved: false, denied: false, request: String(latestUserRequest || '') };
       const recentCalls = [];
+      let screen = '', looked = false; // the latest screenshot, and whether one was taken since the last action
       let skillTouched = false; // the skill tool was used, or the reminder to save one was already given
       let readUntrusted = recentTools; // outside content (pages, files, screen) is in this request or the last few messages
       let controlRules = false;
@@ -223,6 +225,14 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
             if (!['memory', 'skill', 'more_tools', 'get_local_time'].includes(toolName)) readUntrusted = true; // search_chats brings back old content too
             if (toolName === 'skill') skillTouched = true;
             conversation.push({ role: 'tool', tool_name: toolName, content: String(result).slice(0, 4000) });
+            // Stuck check input: the same failure, or the same action after seeing the very same screen, counts as a repeat.
+            // Back-to-back repeats without looking (backspace x3, scroll x3) are on purpose and never match.
+            if (toolName === 'screen_capture' && screenshot) { screen = screenshot.length + ':' + screenshot.slice(-64); looked = true; }
+            else if (!LOOK_TOOLS.has(toolName)) {
+              const key = toolName + JSON.stringify(args);
+              recentCalls.push(/^(Error|Action failed)/.test(String(result)) ? key + '!' + result : looked ? key + '@' + screen : key + '#' + recentCalls.length);
+              looked = false;
+            }
             sendToken('↳ ' + String(result).slice(0, 500) + '\n');
           }
           if (screenshot) {
@@ -235,8 +245,7 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
             skillTouched = true;
             conversation.push({ role: 'user', content: '[Bloop system note: this task has taken ' + toolsRun + ' steps. When it is done, if the user is likely to want it again, save the steps that worked with the skill tool before your final reply.]' });
           }
-          // Stuck detection: the same action three times in the last four means it is looping.
-          for (const call of assistantMessage.tool_calls.slice(0, 4)) recentCalls.push(String((call.function || {}).name) + JSON.stringify((call.function || {}).arguments || {}));
+          // Stuck detection: the same repeat (see above) three times in the last four actions means it is looping.
           if (recentCalls.length >= 3 && recentCalls.slice(-4).filter((x) => x === recentCalls[recentCalls.length - 1]).length >= 3) {
             sendToken('\nI keep repeating the same action, so I stopped. Tell me what looks different from what I expected, or give me a hint.');
             break;

@@ -9,7 +9,7 @@ const TOOLS = ['search_web', 'open_website', 'create_note', 'get_local_time', 'm
 const say = (text) => () => [{ message: { content: text } }, { done: true }];
 const call = (name, args = {}) => () => [{ message: { content: '', tool_calls: [{ function: { name, arguments: args } }] } }, { done: true }];
 
-function setup(script, { cloud = true, toolDelay = 0, mcp } = {}) {
+function setup(script, { cloud = true, toolDelay = 0, mcp, runTool, policy = { enabled: false } } = {}) {
   const seen = []; // what the AI was sent each round
   const ran = []; // tools that ran: [name, args, extra]
   class ProviderError extends Error {}
@@ -24,7 +24,7 @@ function setup(script, { cloud = true, toolDelay = 0, mcp } = {}) {
       yield* step(req);
     },
   };
-  const control = { isControlTool: (n) => n.startsWith('mouse_'), getPolicy: () => ({ enabled: false }), runTool: async (n) => ({ text: n + ' ok' }) };
+  const control = { isControlTool: (n) => n.startsWith('mouse_') || ['screen_capture', 'press_keys'].includes(n), getPolicy: () => policy, runTool: runTool || (async (n) => ({ text: n + ' ok' })) };
   const agent = createAgent({
     providers, control, tools: TOOLS,
     runBloopTool: async (name, args) => { ran.push([name, args]); await new Promise((r) => setTimeout(r, toolDelay)); return name + ' result'; },
@@ -118,4 +118,45 @@ test('MCP tools come only when their server is named (or loaded), and run throug
   const u = setup([call('more_tools', { group: 'mcp' }), say('ok')], { mcp });
   await u.chat(convo('search the web for issues'), { withMemory: true });
   assert.ok(u.seen[1].tools.includes('mcp_github_list_issues'));
+});
+
+// Stuck check: stop only when Bloop really is going round in circles, not when it repeats on purpose.
+const STUCK = /keep repeating the same action/;
+const screens = (...frames) => { let i = 0; return async (n, args) => n === 'screen_capture' ? { text: 'Screenshot attached.', image: frames[Math.min(i++, frames.length - 1)] } : { text: n + ' ok' }; };
+test('stuck check: looking at the screen again and again is not a loop', async () => {
+  const t = setup([call('screen_capture'), call('mouse_click', { x: 5, y: 5 }), call('screen_capture'), call('screen_capture'), say('Done.')], { runTool: screens('a', 'b', 'c'), cloud: false });
+  await t.chat(convo('click the button'));
+  assert.doesNotMatch(t.out(), STUCK);
+  assert.match(t.out(), /Done\./);
+});
+test('stuck check: pressing the same key a few times in a row is on purpose', async () => {
+  const keys = Array.from({ length: 4 }, () => call('press_keys', { keys: 'backspace' }));
+  const t = setup([...keys, say('Cleared.')]);
+  await t.chat(convo('clear the word'));
+  assert.doesNotMatch(t.out(), STUCK);
+});
+test('stuck check: the same click on a screen that keeps changing is progress', async () => {
+  const round = (i) => [call('mouse_click', { x: 9, y: 9 }), call('screen_capture')];
+  const t = setup([call('screen_capture'), ...round(), ...round(), ...round(), say('Paged through.')], { runTool: screens('p1', 'p2', 'p3', 'p4'), cloud: false });
+  await t.chat(convo('click next three times'));
+  assert.doesNotMatch(t.out(), STUCK);
+});
+test('stuck check: the same click on an unchanged screen three times stops', async () => {
+  const round = () => [call('mouse_click', { x: 9, y: 9 }), call('screen_capture')];
+  const t = setup([call('screen_capture'), ...round(), ...round(), ...round(), say('never')], { runTool: screens('same'), cloud: false });
+  await t.chat(convo('click the button'));
+  assert.match(t.out(), STUCK);
+});
+test('stuck check: the same failing action three times stops', async () => {
+  const fail = async () => ({ text: 'Error: That point is outside the screen.' });
+  const t = setup([call('mouse_click', { x: 2000, y: 9 }), call('mouse_click', { x: 2000, y: 9 }), call('mouse_click', { x: 2000, y: 9 }), say('never')], { runTool: fail });
+  await t.chat(convo('click the button'));
+  assert.match(t.out(), STUCK);
+});
+
+test('task mode stops after the user\'s max steps', async () => {
+  const steps = Array.from({ length: 12 }, (_, i) => call('mouse_click', { x: i, y: i }));
+  const t = setup(steps, { policy: { enabled: true, autonomy: 'task', maxSteps: 10 } });
+  await t.chat(convo('click around'));
+  assert.match(t.out(), /I stopped after 10 steps/);
 });

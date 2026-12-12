@@ -131,6 +131,21 @@ Off by default. Turn on **React to typing and scrolling** in Settings (or `/inpu
 * Not sure it's working? Type `/input`. It shows whether the listener is running and how many keys and
   scrolls it has felt.
 
+## Hold the Copilot key to talk (Windows)
+
+Off by default. Turn on **Hold the Copilot key to talk to me** in Settings (05 / System).
+
+* Hold the Copilot key, speak, let go. Bloop writes down what you said and sends it to the chat.
+* Speech-to-text runs on your computer: Moonshine base (English) through Transformers.js, on the CPU. A short
+  command takes about a quarter of a second, a long sentence under a second. The audio stays in memory only until
+  it is turned into text; it is never saved or sent anywhere.
+* **Voice model** (Settings, under the toggle): *Moonshine base* (default: fast, good), *Moonshine tiny* (fastest,
+  more mistakes), *Whisper base* (most accurate, slower; on the graphics chip when it can) or *Whisper tiny*.
+* The first time you use a model, it downloads (Moonshine base: about 65 MB) once from Hugging Face; after that it
+  works offline.
+* The Copilot key sends Win+Shift+F23. A small helper (a PowerShell keyboard hook) catches F23 so Windows no longer
+  opens Copilot while this is on. It only watches for that one key, and it quits when Bloop does.
+
 ## Chat
 
 Click Bloop (or press **Ctrl/Cmd + Shift + P** from anywhere) to open the chat.
@@ -376,7 +391,8 @@ back where you left it. Pointing (`mouse_move`) moves only Bloop's cursor.
   It covers computer-control steps and opening websites, Bloop Browser pages, web searches and new notes (never form
   submits or launching apps). If the step is clearly what you asked for and harmless, it runs without asking and the chat
   notes "Approved automatically by the safety check". If the check says no, is unsure, fails or takes over 20 s, you
-  are asked as usual. It never approves risky actions, shell commands, reading your clipboard, or Enter when Enter is set to
+  are asked as usual (a cloud AI that gives no answer in 8 s gets one retry within those 20 s). In a task it approved, it also checks each Enter (with the text Bloop just typed), so searches and
+  similar steps run on their own. It never approves risky actions, shell commands, reading your clipboard, or Enter when Enter is set to
   ask every time. Small local models are cautious and sometimes ask when they didn't need to; that is the safe way to
   be wrong.
   With a cloud AI each check is a small extra request that counts toward your daily limit.
@@ -384,7 +400,7 @@ back where you left it. Pointing (`mouse_move`) moves only Bloop's cursor.
 * Risky actions always ask every time (or can be blocked): Delete/Alt+F4/Win/Cmd shortcuts, sleep, opening programs
   or scripts, and every shell command. Pressing Enter / submitting has its own setting.
 * **How Bloop works:** *On its own* (default) asks once per task, then looks, clicks, types and verifies by itself
-  for up to 40 steps; *Step by step* asks per category.
+  for up to 40 steps (change it with *Max steps per task*, 10 to 200); *Step by step* asks per category.
 * Panic key **Ctrl+Shift+K** stops Bloop, kills running commands and revokes all session approvals.
   `/control off` disables everything.
 

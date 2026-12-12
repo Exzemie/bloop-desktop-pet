@@ -2188,6 +2188,11 @@ async function renderSettings() {
   toggle('Show AI reasoning in chat', () => !!S.showThinking, (v) => { S.showThinking = v; });
   note('Shows the model\'s thinking above its answer (click it to fold). Only reasoning models such as qwen3 or deepseek-r1 have any; it also makes replies slower.');
   toggle('React to typing and scrolling', () => S.inputReactions, (v) => setInputReactions(v));
+  if (window.pet.platform === 'win32') {
+    toggle('Hold the Copilot key to talk to me', () => !!S.copilotTalk, (v) => setCopilotTalk(v));
+    note('Hold the Copilot key, speak, let go: I type what I heard into the chat and send it. Speech is turned into text on this computer (English); the audio is never saved or sent anywhere. The first time you use a voice model, it downloads once from Hugging Face. While this is on, the Copilot key no longer opens Copilot.');
+    select('Voice model', VOICE_MODELS, () => voiceModel(), (v) => { S.voiceModel = v; if (stt) stt.postMessage({ type: 'load', model: v }); });
+  }
   toggle('Follow Claude Code (thinking, tools, writing, done)', () => !!S.watchAgents, (v) => setAgentWatch(v));
   note('Watches Claude Code\'s own session files for what kind of step it is on. Nothing is read, kept or sent. Covers the CLI, the desktop Code tab and editor extensions.');
   note('Notices that you type or scroll, never what. ' + (inputStats.hook ? 'Listener running.' : 'Needs the optional input listener.'));
@@ -2230,7 +2235,8 @@ async function renderSettings() {
     toggle('Allow computer control', () => controlCache.policy.enabled, (v) => setCP({ enabled: v }));
     if (cp.enabled) {
       select('How Bloop works', [['task', 'On its own: one approval per task'], ['step', 'Step by step: ask per category']], () => cp.autonomy, (v) => { cp.autonomy = v; setCP({ autonomy: v }); });
-      note('On its own: Bloop asks once when a task starts, then looks, clicks and types until it is done (up to 40 steps). Needs a vision model to see the screen (e.g. qwen2.5vl, llama3.2-vision).');
+      note('On its own: Bloop asks once when a task starts, then looks, clicks and types until it is done (up to ' + (cp.maxSteps || 40) + ' steps, set below). Needs a vision model to see the screen (e.g. qwen2.5vl, llama3.2-vision).');
+      num('Max steps per task (10-200)', 10, 200, () => cp.maxSteps || 40, (n) => { cp.maxSteps = n; setCP({ maxSteps: n }); });
       toggle('AI safety check approves harmless steps', () => controlCache.policy.aiReview, (v) => setCP({ aiReview: v }));
       note('Before a permission dialog, a quick extra AI check looks at your request and the step. If it is clearly what you asked for and harmless, it runs without asking. If the check says no, is unsure or fails, you are asked as usual. Risky actions, clipboard reads and Enter (when set to ask) always ask you. With a cloud AI each check is a small extra request, so a small model on this computer is faster and free.');
       if (controlCache.policy.aiReview) {
@@ -2453,6 +2459,91 @@ wrap.addEventListener('wheel', () => onWheel(true), { passive: true });
 window.pet.input.onKey(onKey);
 window.pet.input.onWheel(onWheel);
 input.addEventListener('keydown', (e) => { if (e.key.length === 1 || e.key === 'Backspace') onKey(); });
+
+// Hold the Copilot key to talk (Windows). Main runs the key hook (talk.js) and says when the key goes down and up; while
+// it is held we record the microphone, then Moonshine turns the recording into text on this computer (stt-worker.js).
+// Nothing is kept: the audio lives in memory until it has been turned into text.
+let stt = null; // the speech-to-text worker, started when hold-to-talk is turned on
+// Voice models for hold-to-talk; the keys match MODELS in stt-worker.js.
+const VOICE_MODELS = [
+  ['moonshine-base', 'Moonshine base: fast, good (65 MB)'],
+  ['moonshine-tiny', 'Moonshine tiny: fastest, more mistakes (31 MB)'],
+  ['whisper-base', 'Whisper base: most accurate, slower (75-200 MB)'],
+  ['whisper-tiny', 'Whisper tiny: in between (40-115 MB)'],
+];
+const voiceModel = () => (VOICE_MODELS.some(([k]) => k === appState.settings.voiceModel) ? appState.settings.voiceModel : 'moonshine-base');
+let rec = null; // the recording in progress: { ready (resolves once the mic is on), stream, ctx, chunks }
+let talkHintTimer = 0;
+input.dataset.placeholder = input.placeholder;
+const talkHint = (text, ms) => {
+  clearTimeout(talkHintTimer);
+  input.placeholder = text || input.dataset.placeholder;
+  if (text && ms) talkHintTimer = setTimeout(() => { input.placeholder = input.dataset.placeholder; }, ms);
+};
+function sttWorker() {
+  if (stt) return stt;
+  stt = new Worker('stt-worker.js', { type: 'module' });
+  stt.onmessage = ({ data }) => {
+    if (data.type === 'progress') talkHint('Getting my ears ready (speech model, one-time download): ' + data.pct + '%');
+    else if (data.type === 'ready') { if (/^Getting my ears/.test(input.placeholder)) talkHint('Ears ready. Hold the Copilot key and talk.', 5000); }
+    else if (data.type === 'text') {
+      if (!data.text || /^\[?(BLANK_AUDIO|silence|inaudible)\]?$/i.test(data.text)) { talkHint("Didn't catch that. Hold the Copilot key while you talk.", 4000); return; }
+      talkHint('');
+      input.value = data.text;
+      form.requestSubmit();
+    } else if (data.type === 'error') talkHint('Speech-to-text failed: ' + data.text, 8000);
+  };
+  stt.postMessage({ type: 'load', model: voiceModel() }); // download (first time) and warm up the model now, not on the first word
+  return stt;
+}
+function startRecording() {
+  if (rec) return;
+  const r = rec = { chunks: [] };
+  r.ready = (async () => { try {
+    r.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    r.ctx = new AudioContext({ sampleRate: 16000 }); // the speech model wants 16 kHz mono
+    const node = r.ctx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = (e) => r.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    r.ctx.createMediaStreamSource(r.stream).connect(node);
+    node.connect(r.ctx.destination);
+  } catch (e) { r.failed = true; talkHint('No microphone: ' + String(e.message || e), 6000); } })();
+}
+async function stopRecording() {
+  const r = rec;
+  if (!r) return null;
+  await r.ready; // a quick tap can come up before the microphone has even started
+  await new Promise((ok) => setTimeout(ok, 200)); // the last word is often still being spoken as the key comes up
+  rec = null;
+  if (r.stream) r.stream.getTracks().forEach((t) => t.stop());
+  if (r.ctx) await r.ctx.close();
+  if (r.failed) return null;
+  const audio = new Float32Array(r.chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const c of r.chunks) { audio.set(c, at); at += c.length; }
+  return audio;
+}
+async function setCopilotTalk(on) {
+  appState.settings.copilotTalk = on;
+  const r = await window.pet.talk.enable(on);
+  if (!r.ok) { appState.settings.copilotTalk = false; addMsg('pet', r.error); }
+  else if (on) sttWorker();
+  save();
+}
+window.pet.talk.onEvent(async (ev) => {
+  if (ev.type === 'down') {
+    if (!chatOpen) openChat();
+    talkHint('Listening… let go of the Copilot key to send');
+    startRecording();
+  } else if (ev.type === 'up') {
+    const audio = await stopRecording();
+    if (!audio || audio.length < 16000 * 0.4) { talkHint("Too short. Hold the Copilot key while you talk.", 4000); return; }
+    talkHint('Writing down what you said…');
+    sttWorker().postMessage({ type: 'transcribe', model: voiceModel(), audio }, [audio.buffer]);
+  } else if (ev.type === 'error') {
+    appState.settings.copilotTalk = false; save(); window.pet.talk.enable(false);
+    addMsg('pet', ev.text + ' I turned hold-to-talk off; you can turn it back on in Settings.');
+  }
+});
 
 async function setInputReactions(on) {
   appState.settings.inputReactions = on;
@@ -3334,6 +3425,7 @@ const ACC_LINES = { party: 'Party time.', crown: 'Bow before me.', wizard: 'I am
     inputStats.hookError = r.error || '';
     if (!r.ok) { appState.settings.inputReactions = false; save(); }
   }
+  if (appState.settings.copilotTalk) setCopilotTalk(true);
   if (appState.settings.peek) window.pet.peek(true, peekSide());
   const st = await refreshStatus();
   setInterval(refreshStatus, 30000);
