@@ -2190,7 +2190,8 @@ async function renderSettings() {
   toggle('React to typing and scrolling', () => S.inputReactions, (v) => setInputReactions(v));
   if (window.pet.platform === 'win32') {
     toggle('Hold the Copilot key to talk to me', () => !!S.copilotTalk, (v) => setCopilotTalk(v));
-    note('Hold the Copilot key, speak, let go: I type what I heard into the chat and send it. Speech is turned into text on this computer (Moonshine, English); the audio is never saved or sent anywhere. The first time, the speech model (about 65 MB) downloads from Hugging Face. While this is on, the Copilot key no longer opens Copilot.');
+    note('Hold the Copilot key, speak, let go: I type what I heard into the chat and send it. Speech is turned into text on this computer (English); the audio is never saved or sent anywhere. The first time you use a voice model, it downloads once from Hugging Face. While this is on, the Copilot key no longer opens Copilot.');
+    select('Voice model', VOICE_MODELS, () => voiceModel(), (v) => { S.voiceModel = v; if (stt) stt.postMessage({ type: 'load', model: v }); });
   }
   toggle('Follow Claude Code (thinking, tools, writing, done)', () => !!S.watchAgents, (v) => setAgentWatch(v));
   note('Watches Claude Code\'s own session files for what kind of step it is on. Nothing is read, kept or sent. Covers the CLI, the desktop Code tab and editor extensions.');
@@ -2463,6 +2464,14 @@ input.addEventListener('keydown', (e) => { if (e.key.length === 1 || e.key === '
 // it is held we record the microphone, then Moonshine turns the recording into text on this computer (stt-worker.js).
 // Nothing is kept: the audio lives in memory until it has been turned into text.
 let stt = null; // the speech-to-text worker, started when hold-to-talk is turned on
+// Voice models for hold-to-talk; the keys match MODELS in stt-worker.js.
+const VOICE_MODELS = [
+  ['moonshine-base', 'Moonshine base: fast, good (65 MB)'],
+  ['moonshine-tiny', 'Moonshine tiny: fastest, more mistakes (31 MB)'],
+  ['whisper-base', 'Whisper base: most accurate, slower (75-200 MB)'],
+  ['whisper-tiny', 'Whisper tiny: in between (40-115 MB)'],
+];
+const voiceModel = () => (VOICE_MODELS.some(([k]) => k === appState.settings.voiceModel) ? appState.settings.voiceModel : 'moonshine-base');
 let rec = null; // the recording in progress: { ready (resolves once the mic is on), stream, ctx, chunks }
 let talkHintTimer = 0;
 input.dataset.placeholder = input.placeholder;
@@ -2484,7 +2493,7 @@ function sttWorker() {
       form.requestSubmit();
     } else if (data.type === 'error') talkHint('Speech-to-text failed: ' + data.text, 8000);
   };
-  stt.postMessage({ type: 'load' }); // download (first time) and warm up the model now, not on the first word
+  stt.postMessage({ type: 'load', model: voiceModel() }); // download (first time) and warm up the model now, not on the first word
   return stt;
 }
 function startRecording() {
@@ -2529,7 +2538,7 @@ window.pet.talk.onEvent(async (ev) => {
     const audio = await stopRecording();
     if (!audio || audio.length < 16000 * 0.4) { talkHint("Too short. Hold the Copilot key while you talk.", 4000); return; }
     talkHint('Writing down what you said…');
-    sttWorker().postMessage({ type: 'transcribe', audio }, [audio.buffer]);
+    sttWorker().postMessage({ type: 'transcribe', model: voiceModel(), audio }, [audio.buffer]);
   } else if (ev.type === 'error') {
     appState.settings.copilotTalk = false; save(); window.pet.talk.enable(false);
     addMsg('pet', ev.text + ' I turned hold-to-talk off; you can turn it back on in Settings.');

@@ -37,3 +37,10 @@ const drawnLooks = Object.keys(LOOKS);
 if (offered.join() !== [...drawnLooks, 'none'].join()) throw new Error('cursor looks out of step: Settings ' + offered + ' vs pointer.js ' + drawnLooks);
 for (const l of drawnLooks) if (!art(l, '#123456').html.includes('#123456')) throw new Error('cursor look ' + l + ' ignores the colour');
 console.log('cursor looks ok: ' + drawnLooks.join(', '));
+
+// the voice models offered in Settings must be the ones stt-worker.js can load
+const worker = fs.readFileSync(path.join(root, 'stt-worker.js'), 'utf8');
+const voices = [...renderer.match(/const VOICE_MODELS = \[([\s\S]*?)\];/)[1].matchAll(/\['([\w-]+)'/g)].map((m) => m[1]);
+const loadable = [...worker.match(/const MODELS = \{([\s\S]*?)\};/)[1].matchAll(/'([\w-]+)':/g)].map((m) => m[1]);
+if (!voices.length || voices.join() !== loadable.join()) throw new Error('voice models out of step: Settings ' + voices + ' vs stt-worker.js ' + loadable);
+console.log('voice models ok: ' + voices.join(', '));
