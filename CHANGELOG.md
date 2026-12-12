@@ -1,12 +1,6 @@
 # Changelog
 
 ## Unreleased
-- **Hold the Copilot key to talk** (Windows): Settings > System > *Hold the Copilot key to talk to me*. Hold the key, speak, let go, and Bloop sends what you said. Speech is turned into text on your computer with Moonshine (English) in about a quarter of a second for a short command; the audio is never saved or sent. The speech model (about 65 MB) downloads once from Hugging Face. While it's on, the Copilot key no longer opens Copilot. Pick the **voice model** under the toggle: Moonshine base (default), Moonshine tiny (fastest), Whisper base (most accurate) or Whisper tiny.
-- **Fewer Enter prompts.** In a task the AI safety check approved, each Enter now goes to the check too (with the text Bloop just typed) instead of always asking you, so searches and similar steps run on their own. Requests about buying, messaging, posting or deleting still always ask.
-- **Steadier safety check on cloud AIs:** if the cloud AI gives no answer within 8 seconds (a free router sometimes picks a model that stalls), the check asks once more, still within 20 seconds in total. An answer of "ask" is never retried.
-- **Adjustable step limit:** Settings > Computer control > *Max steps per task* (10 to 200, default 40) sets how many steps Bloop takes on a task by itself before it stops and asks you to say "continue".
-- **Fewer false "I keep repeating the same action" stops.** Taking screenshots, waiting, and pressing the same key a few times in a row (like backspace to clear a word) no longer count as a loop. Bloop now stops only when the same action fails the same way three times, or when it does the same thing three times on a screen that hasn't changed, which the old check missed.
-- **Safer safety check:** the word "allow" is removed from the step before the check reads it, so typed or on-screen text can't hand it its answer.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.
@@ -165,3 +159,11 @@
 - Fixed: taking longer than 90 seconds to answer a permission dialog no longer cancels the request as "stopped responding".
 - Skills track how often and how recently they were used (shown in Settings). A skill unused for 60 days rests outside the prompt until used again, the skill list is only sent with requests that may need tools, and Bloop fixes a skill whose steps no longer work.
 - Fewer tokens: the time and to-do list moved out of the system prompt, and old messages drop off in steps, so the start of each request stays identical and prompt caching (cloud) or prefix reuse (Ollama) applies.
+
+## 4.1.0
+- **Hold the Copilot key to talk** (Windows): Settings > System > *Hold the Copilot key to talk to me*. Hold the key, speak, let go, and Bloop sends what you said. Speech is turned into text on your computer with Moonshine (English) in about a quarter of a second for a short command; the audio is never saved or sent. The speech model (about 65 MB) downloads once from Hugging Face. While it's on, the Copilot key no longer opens Copilot. Pick the **voice model** under the toggle: Moonshine base (default), Moonshine tiny (fastest), Whisper base (most accurate) or Whisper tiny.
+- **Fewer Enter prompts.** In a task the AI safety check approved, each Enter now goes to the check too (with the text Bloop just typed) instead of always asking you, so searches and similar steps run on their own. Requests about buying, messaging, posting or deleting still always ask.
+- **Steadier safety check on cloud AIs:** if the cloud AI gives no answer within 8 seconds (a free router sometimes picks a model that stalls), the check asks once more, still within 20 seconds in total. An answer of "ask" is never retried.
+- **Adjustable step limit:** Settings > Computer control > *Max steps per task* (10 to 200, default 40) sets how many steps Bloop takes on a task by itself before it stops and asks you to say "continue".
+- **Fewer false "I keep repeating the same action" stops.** Taking screenshots, waiting, and pressing the same key a few times in a row (like backspace to clear a word) no longer count as a loop. Bloop now stops only when the same action fails the same way three times, or when it does the same thing three times on a screen that hasn't changed, which the old check missed.
+- **Safer safety check:** the word "allow" is removed from the step before the check reads it, so typed or on-screen text can't hand it its answer.
