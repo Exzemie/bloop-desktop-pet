@@ -2190,7 +2190,7 @@ async function renderSettings() {
   toggle('React to typing and scrolling', () => S.inputReactions, (v) => setInputReactions(v));
   if (window.pet.platform === 'win32') {
     toggle('Hold the Copilot key to talk to me', () => !!S.copilotTalk, (v) => setCopilotTalk(v));
-    note('Hold the Copilot key, speak, let go: I type what I heard into the chat and send it. Speech is turned into text on this computer (Whisper, English); the audio is never saved or sent anywhere. The first time, the speech model (about 80 MB) downloads from Hugging Face. While this is on, the Copilot key no longer opens Copilot.');
+    note('Hold the Copilot key, speak, let go: I type what I heard into the chat and send it. Speech is turned into text on this computer (Moonshine, English); the audio is never saved or sent anywhere. The first time, the speech model (about 65 MB) downloads from Hugging Face. While this is on, the Copilot key no longer opens Copilot.');
   }
   toggle('Follow Claude Code (thinking, tools, writing, done)', () => !!S.watchAgents, (v) => setAgentWatch(v));
   note('Watches Claude Code\'s own session files for what kind of step it is on. Nothing is read, kept or sent. Covers the CLI, the desktop Code tab and editor extensions.');
@@ -2460,7 +2460,7 @@ window.pet.input.onWheel(onWheel);
 input.addEventListener('keydown', (e) => { if (e.key.length === 1 || e.key === 'Backspace') onKey(); });
 
 // Hold the Copilot key to talk (Windows). Main runs the key hook (talk.js) and says when the key goes down and up; while
-// it is held we record the microphone, then Whisper turns the recording into text on this computer (stt-worker.js).
+// it is held we record the microphone, then Moonshine turns the recording into text on this computer (stt-worker.js).
 // Nothing is kept: the audio lives in memory until it has been turned into text.
 let stt = null; // the speech-to-text worker, started when hold-to-talk is turned on
 let rec = null; // the recording in progress: { ready (resolves once the mic is on), stream, ctx, chunks }
@@ -2492,7 +2492,7 @@ function startRecording() {
   const r = rec = { chunks: [] };
   r.ready = (async () => { try {
     r.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-    r.ctx = new AudioContext({ sampleRate: 16000 }); // Whisper wants 16 kHz mono
+    r.ctx = new AudioContext({ sampleRate: 16000 }); // the speech model wants 16 kHz mono
     const node = r.ctx.createScriptProcessor(4096, 1, 1);
     node.onaudioprocess = (e) => r.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
     r.ctx.createMediaStreamSource(r.stream).connect(node);
@@ -2503,7 +2503,7 @@ async function stopRecording() {
   const r = rec;
   if (!r) return null;
   await r.ready; // a quick tap can come up before the microphone has even started
-  await new Promise((ok) => setTimeout(ok, 300)); // the last word is often still being spoken as the key comes up
+  await new Promise((ok) => setTimeout(ok, 200)); // the last word is often still being spoken as the key comes up
   rec = null;
   if (r.stream) r.stream.getTracks().forEach((t) => t.stop());
   if (r.ctx) await r.ctx.close();

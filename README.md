@@ -136,10 +136,10 @@ Off by default. Turn on **React to typing and scrolling** in Settings (or `/inpu
 Off by default. Turn on **Hold the Copilot key to talk to me** in Settings (05 / System).
 
 * Hold the Copilot key, speak, let go. Bloop writes down what you said and sends it to the chat.
-* Speech-to-text runs on your computer: Whisper base (English) through Transformers.js, on the graphics chip
-  when it can (WebGPU), otherwise on the CPU. About 3 s for a sentence. The audio stays in memory only until it
-  is turned into text; it is never saved or sent anywhere.
-* The first time you turn it on, the speech model (about 80 MB) downloads once from Hugging Face; after that it
+* Speech-to-text runs on your computer: Moonshine base (English) through Transformers.js, on the CPU. A short
+  command takes about a quarter of a second, a long sentence under a second. The audio stays in memory only until
+  it is turned into text; it is never saved or sent anywhere.
+* The first time you turn it on, the speech model (about 65 MB) downloads once from Hugging Face; after that it
   works offline.
 * The Copilot key sends Win+Shift+F23. A small helper (a PowerShell keyboard hook) catches F23 so Windows no longer
   opens Copilot while this is on. It only watches for that one key, and it quits when Bloop does.
