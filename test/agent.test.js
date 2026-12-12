@@ -9,7 +9,7 @@ const TOOLS = ['search_web', 'open_website', 'create_note', 'get_local_time', 'm
 const say = (text) => () => [{ message: { content: text } }, { done: true }];
 const call = (name, args = {}) => () => [{ message: { content: '', tool_calls: [{ function: { name, arguments: args } }] } }, { done: true }];
 
-function setup(script, { cloud = true, toolDelay = 0, mcp, runTool } = {}) {
+function setup(script, { cloud = true, toolDelay = 0, mcp, runTool, policy = { enabled: false } } = {}) {
   const seen = []; // what the AI was sent each round
   const ran = []; // tools that ran: [name, args, extra]
   class ProviderError extends Error {}
@@ -24,7 +24,7 @@ function setup(script, { cloud = true, toolDelay = 0, mcp, runTool } = {}) {
       yield* step(req);
     },
   };
-  const control = { isControlTool: (n) => n.startsWith('mouse_') || ['screen_capture', 'press_keys'].includes(n), getPolicy: () => ({ enabled: false }), runTool: runTool || (async (n) => ({ text: n + ' ok' })) };
+  const control = { isControlTool: (n) => n.startsWith('mouse_') || ['screen_capture', 'press_keys'].includes(n), getPolicy: () => policy, runTool: runTool || (async (n) => ({ text: n + ' ok' })) };
   const agent = createAgent({
     providers, control, tools: TOOLS,
     runBloopTool: async (name, args) => { ran.push([name, args]); await new Promise((r) => setTimeout(r, toolDelay)); return name + ' result'; },
@@ -152,4 +152,11 @@ test('stuck check: the same failing action three times stops', async () => {
   const t = setup([call('mouse_click', { x: 2000, y: 9 }), call('mouse_click', { x: 2000, y: 9 }), call('mouse_click', { x: 2000, y: 9 }), say('never')], { runTool: fail });
   await t.chat(convo('click the button'));
   assert.match(t.out(), STUCK);
+});
+
+test('task mode stops after the user\'s max steps', async () => {
+  const steps = Array.from({ length: 12 }, (_, i) => call('mouse_click', { x: i, y: i }));
+  const t = setup(steps, { policy: { enabled: true, autonomy: 'task', maxSteps: 10 } });
+  await t.chat(convo('click around'));
+  assert.match(t.out(), /I stopped after 10 steps/);
 });

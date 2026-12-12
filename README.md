@@ -385,7 +385,7 @@ back where you left it. Pointing (`mouse_move`) moves only Bloop's cursor.
 * Risky actions always ask every time (or can be blocked): Delete/Alt+F4/Win/Cmd shortcuts, sleep, opening programs
   or scripts, and every shell command. Pressing Enter / submitting has its own setting.
 * **How Bloop works:** *On its own* (default) asks once per task, then looks, clicks, types and verifies by itself
-  for up to 40 steps; *Step by step* asks per category.
+  for up to 40 steps (change it with *Max steps per task*, 10 to 200); *Step by step* asks per category.
 * Panic key **Ctrl+Shift+K** stops Bloop, kills running commands and revokes all session approvals.
   `/control off` disables everything.
 

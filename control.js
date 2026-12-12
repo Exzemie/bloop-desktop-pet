@@ -27,7 +27,7 @@ const PLATFORM = process.platform; // win32 | darwin | linux
 // about a third fewer image tokens than 1280 (it matters most for local vision models with small context windows).
 const SHOT_MAX_W = 1024;
 const MODES = ['off', 'once', 'always', 'allow'];
-const DEFAULT_POLICY = { enabled: true, mouse: 'once', keyboard: 'once', screen: 'once', system: 'once', shell: 'always', danger: 'always', submit: 'task', autonomy: 'task', aiReview: false, reviewModel: '' };
+const DEFAULT_POLICY = { enabled: true, mouse: 'once', keyboard: 'once', screen: 'once', system: 'once', shell: 'always', danger: 'always', submit: 'task', autonomy: 'task', aiReview: false, reviewModel: '', maxSteps: 40 };
 
 // ---------------------------------------------------------------- key tables
 const MOD_ALIASES = { ctrl: 'ctrl', control: 'ctrl', alt: 'alt', option: 'alt', opt: 'alt', shift: 'shift',
@@ -128,6 +128,7 @@ module.exports = function createControl(deps) {
       if (['off', 'always'].includes(p.danger)) out.danger = p.danger;
       if (['task', 'always', 'off'].includes(p.submit)) out.submit = p.submit;
       if (['task', 'step'].includes(p.autonomy)) out.autonomy = p.autonomy;
+      if (Number.isInteger(p.maxSteps)) out.maxSteps = Math.max(10, Math.min(200, p.maxSteps)); // steps per task when Bloop works on its own
     }
     return out;
   }

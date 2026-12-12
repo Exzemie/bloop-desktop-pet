@@ -108,3 +108,11 @@ test('Enter blocked in Settings is never sent to the safety check', async () => 
   assert.match(r.text, /blocked/); // submit: off still wins, and nothing was pressed
   assert.strictEqual(calls, 0);
 });
+
+test('max steps per task defaults to 40 and is kept between 10 and 200', () => {
+  assert.strictEqual(make({ enabled: true }).c.getPolicy().maxSteps, 40);
+  assert.strictEqual(make({ enabled: true, maxSteps: 75 }).c.getPolicy().maxSteps, 75);
+  assert.strictEqual(make({ enabled: true, maxSteps: 5000 }).c.getPolicy().maxSteps, 200);
+  assert.strictEqual(make({ enabled: true, maxSteps: 1 }).c.getPolicy().maxSteps, 10);
+  assert.strictEqual(make({ enabled: true, maxSteps: '99' }).c.getPolicy().maxSteps, 40);
+});

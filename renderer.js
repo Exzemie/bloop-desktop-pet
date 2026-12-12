@@ -2230,7 +2230,8 @@ async function renderSettings() {
     toggle('Allow computer control', () => controlCache.policy.enabled, (v) => setCP({ enabled: v }));
     if (cp.enabled) {
       select('How Bloop works', [['task', 'On its own: one approval per task'], ['step', 'Step by step: ask per category']], () => cp.autonomy, (v) => { cp.autonomy = v; setCP({ autonomy: v }); });
-      note('On its own: Bloop asks once when a task starts, then looks, clicks and types until it is done (up to 40 steps). Needs a vision model to see the screen (e.g. qwen2.5vl, llama3.2-vision).');
+      note('On its own: Bloop asks once when a task starts, then looks, clicks and types until it is done (up to ' + (cp.maxSteps || 40) + ' steps, set below). Needs a vision model to see the screen (e.g. qwen2.5vl, llama3.2-vision).');
+      num('Max steps per task (10-200)', 10, 200, () => cp.maxSteps || 40, (n) => { cp.maxSteps = n; setCP({ maxSteps: n }); });
       toggle('AI safety check approves harmless steps', () => controlCache.policy.aiReview, (v) => setCP({ aiReview: v }));
       note('Before a permission dialog, a quick extra AI check looks at your request and the step. If it is clearly what you asked for and harmless, it runs without asking. If the check says no, is unsure or fails, you are asked as usual. Risky actions, clipboard reads and Enter (when set to ask) always ask you. With a cloud AI each check is a small extra request, so a small model on this computer is faster and free.');
       if (controlCache.policy.aiReview) {
