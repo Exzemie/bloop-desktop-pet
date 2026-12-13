@@ -62,6 +62,12 @@ test('past chats: saved per day, searchable by keywords, pruned after 90 days, w
   assert.match(m.searchChats('  '), /^Error/);
   // the best match comes first
   assert.match(m.searchChats('lisbon cook tram').split('\n')[2], /Lisbon/);
+  // the settings search box gets the same hits as plain objects
+  const hits = m.findChats('cook lisbon tram', 20);
+  assert.deepEqual(hits.map((e) => e.user), ['Plan my trip to Lisbon', 'What should I cook tonight?']);
+  assert.equal(hits[0].bloop, 'Day one: Alfama and the tram 28.');
+  assert.deepEqual(m.findChats('quantum'), []);
+  assert.equal(m.findChats(' '), null);
   m.logChat('new question', 'new answer', new Date(2027, 2, 15, 12, 0)); // ~104 days later: the old days drop off
   assert.equal(m.searchChats('risotto'), 'No past chats mention that.');
   m.forget();

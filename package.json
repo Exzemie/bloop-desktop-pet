@@ -41,6 +41,7 @@
     "files": [
       "**/*",
       "!.github/**",
+      "!docs/**",
       "!dist/**",
       "!test/**",
       "!scripts/**",

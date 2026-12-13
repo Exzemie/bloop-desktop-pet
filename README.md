@@ -1,5 +1,7 @@
 # Bloop
 
+<p align="center"><img src="docs/roaming.gif" alt="Bloop the dot-matrix cat jumping between window title bars, icons and the bottom of the screen" width="800"></p>
+
 A small dot-matrix companion that lives on your desktop. It reacts to your mouse, your music, your typing and
 your scrolling. It naps when you leave, keeps your time, and has an **AI brain** you can talk to and hand tasks to:
 free and private on your own computer, or plugged into a cloud AI such as Claude, OpenAI or Gemini.
@@ -7,6 +9,8 @@ free and private on your own computer, or plugged into a cloud AI such as Claude
 Twelve looks: three dot-matrix ones (a color **cat**, a white-on-black **mono** cat, and an **OLED eyes** face) and
 nine line-art pets (**blob, kitty, pup, bunny, fox, panda, penguin, frog, ghost**) drawn in the app's own colours. Everything is drawn in code and
 customizable.
+
+<p align="center"><img src="docs/looks.png" alt="All twelve looks: color cat, mono cat, OLED eyes, blob, kitty, pup, bunny, fox, panda, penguin, frog and ghost" width="720"></p>
 
 **Contents:** [Install](#install) · [First run](#first-run) · [Settings](#make-it-yours-settings) ·
 [What it does by itself](#things-it-does-by-itself) · [Your cat's pattern](#your-cats-pattern) · [Play and care](#play-and-care) · [Music](#listening-to-music) ·
@@ -76,6 +80,7 @@ Everything is saved. There's also a **tray icon** (Show/hide, Bring to front, Se
 |Purring|Rub its head with the cursor|
 |Naps|Falls asleep when you've been away (default 5 min) and welcomes you back|
 |Wandering|Walks, runs, dances, jumps, spins, stretches, naps|
+|Roaming (Settings > Behavior, off by default)|Jumps onto window tops, bars, buttons and icons it finds on your screen, walks along them and falls off the ends. Drop it on a window and it lands there. "Stand on" picks solid things only (the default) or text too, and "How high it can go" keeps it in the bottom sixth (the default), third, half, or anywhere|
 |Antics|Yawns, scratches, sneezes, reads a book, sips coffee, chases a butterfly, plays with a ball, waves when your cursor first visits|
 |Random thoughts|Every few minutes: a joke, fact, tiny challenge. Written by the AI when it's available|
 |Thinking|Shows a thinking face while the AI answers. With [Follow Claude Code](#make-it-react-to-your-ai-coding-agent-optional) on, it also thinks, reads, kneads and hops along with Claude Code|
@@ -306,8 +311,11 @@ memory (skills stay until you delete them).
 
 **Past chats.** Each question and answer is saved on this computer (one file a day, kept 90 days), so "what did we
 decide about the trip?" works: Bloop searches them with its `search_chats` tool instead of sending old chats with every
-message. Turn it off in Settings > AI > Save chats. Within a long chat, messages that drop off the end are folded into a
+message. You can search them yourself too: type a few words in Settings > AI > Search past chats. Turn saving off in
+Settings > AI > Save chats. Within a long chat, messages that drop off the end are folded into a
 short running summary, so the thread is kept for a fraction of the tokens.
+
+<p align="center"><img src="docs/chat-search.png" alt="Settings, Search past chats: typing mountain trip shows two saved chats with their dates" width="360"></p>
 
 **Scheduled tasks.** Ask "every weekday at 8:00, tell me the weather" or "in 20 minutes remind me to stretch". Bloop
 asks you first, and at that time runs the request as if you had typed it; every action still asks as usual. A repeat
@@ -437,6 +445,8 @@ a vault containing secrets you do not want the local model to read.
 * API keys are encrypted with your system keychain and only sent to the provider they belong to.
 * Music: volume and beat only, live, never recorded or saved. The screen video that Windows hands over with system
   audio is discarded immediately and never read.
+* Roaming: to find edges to stand on, Bloop takes a half-size screenshot before each jump and every 4 seconds while
+  standing on something. It is only searched for straight lines, kept in memory, and never saved or sent.
 * Typing and scrolling: only "something happened", never which keys or what text. Off by default.
 * Idle nap: uses only the system's idle time.
 * Clipboard: read only when you run `/clip`, choose the menu item, or (with computer control on) approve the AI
@@ -525,6 +535,7 @@ Bloop also mentions a new version once (Settings > Check for updates daily).
 |-|-|
 |`main.js`|Electron main process: the window, tray, saving and the AI's tools|
 |`agent.js`|The chat loop: picks the tools, runs what the AI asks for, repeats until it answers (tested without Electron)|
+|`perches.js`|Finds edges to stand on in a screenshot, for roaming|
 |`memory.js` `schedule.js` `mcp.js`|Long-term memory, skills and past chats; scheduled tasks; the MCP client|
 |`providers.js`|Every AI brain (Ollama, LM Studio, Claude via the Anthropic SDK, OpenAI-compatible clouds), API keys, usage|
 |`control.js`|Computer control and its permission checks|

@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('pet', {
   moveBy: (dx) => ipcRenderer.invoke('win:moveBy', dx),
+  hop: () => ipcRenderer.invoke('win:hop'),
+  setRoam: (on, text, high) => ipcRenderer.send('win:roam', on, text, high),
   cursor: () => ipcRenderer.invoke('win:cursor'),
   dragStart: (sx, sy) => ipcRenderer.send('win:dragStart', sx, sy),
   dragMove: (sx, sy) => ipcRenderer.send('win:dragMove', sx, sy),
@@ -22,7 +24,7 @@ contextBridge.exposeInMainWorld('pet', {
   login: { get: () => ipcRenderer.invoke('app:login:get'), set: (on) => ipcRenderer.invoke('app:login:set', on) },
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
-  memory: { snapshot: () => ipcRenderer.invoke('memory:snapshot'), open: () => ipcRenderer.invoke('memory:open'), forget: () => ipcRenderer.invoke('memory:forget'), logChat: (user, reply) => ipcRenderer.invoke('memory:logChat', user, reply), list: () => ipcRenderer.invoke('memory:list'), usage: () => ipcRenderer.invoke('memory:usage'), rewrite: (target, entries) => ipcRenderer.invoke('memory:rewrite', target, entries), removeEntry: (target, text) => ipcRenderer.invoke('memory:removeEntry', target, text), removeSkill: (name) => ipcRenderer.invoke('memory:removeSkill', name) },
+  memory: { snapshot: () => ipcRenderer.invoke('memory:snapshot'), open: () => ipcRenderer.invoke('memory:open'), forget: () => ipcRenderer.invoke('memory:forget'), logChat: (user, reply) => ipcRenderer.invoke('memory:logChat', user, reply), findChats: (query) => ipcRenderer.invoke('memory:findChats', query), list: () => ipcRenderer.invoke('memory:list'), usage: () => ipcRenderer.invoke('memory:usage'), rewrite: (target, entries) => ipcRenderer.invoke('memory:rewrite', target, entries), removeEntry: (target, text) => ipcRenderer.invoke('memory:removeEntry', target, text), removeSkill: (name) => ipcRenderer.invoke('memory:removeSkill', name) },
   onAsk: (cb) => ipcRenderer.on('ask:inline', (_e, q) => cb(q)),
   answerAsk: (id, ok) => ipcRenderer.send('ask:answer', id, ok),
   mcp: { status: () => ipcRenderer.invoke('mcp:status'), reload: () => ipcRenderer.invoke('mcp:reload'), open: () => ipcRenderer.invoke('mcp:open') },

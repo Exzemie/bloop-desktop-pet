@@ -40,6 +40,16 @@ let size = compactSize();
 let dragOrigin = null;
 let fallTimer = null;
 let peeking = false;
+// Roaming: Bloop stands on edges it finds on the screen (perches.js) instead of only the bottom.
+const perches = require('./perches');
+let roam = false;
+let roamText = false; // also stand on lines of text
+let roamHigh = 1 / 6; // how far up the screen Bloop may climb, as a share of its height
+let ledges = []; // [{ x1, x2, y }] in screen coordinates, from the last look at the screen
+let perch = null; // the ledge underfoot; null = the bottom of the screen
+let hopTimer = null;
+let scanTimer = null;
+let scanning = false;
 let peekSide = 'right'; // which screen edge peek mode tucks into
 const aborts = new Map();
 
@@ -104,9 +114,12 @@ function setBoundsSafe(x, y) {
   win.setBounds({ x: Math.round(x), y: Math.round(y), width: size.w, height: size.h });
 }
 function stopFall() { if (fallTimer) clearInterval(fallTimer); fallTimer = null; }
+function stopHop() { if (hopTimer) clearInterval(hopTimer); hopTimer = null; }
 
 function startFall() {
   stopFall();
+  stopHop();
+  perch = null;
   let v = 0;
   fallTimer = setInterval(() => {
     if (!win || win.isDestroyed()) return stopFall();
@@ -115,6 +128,14 @@ function startFall() {
     const floor = wa.y + wa.height - size.h;
     const m = sideMargin();
     const x = Math.max(wa.x - m, Math.min(b.x, wa.x + wa.width - size.w + m));
+    const ledge = mode === 'compact' && b.y < floor && perches.landing(ledges, x + size.w / 2, b.y + size.h, Math.min(floor, b.y + v + 1.2) + size.h);
+    if (ledge) {
+      stopFall();
+      perch = ledge;
+      setBoundsSafe(x, ledge.y - size.h);
+      win.webContents.send('pet:landed');
+      return;
+    }
     if (b.y >= floor) {
       stopFall();
       setBoundsSafe(x, floor);
@@ -223,7 +244,7 @@ function buildTrayMenu() {
 // IPC: window movement
 // ---------------------------------------------------------------------------
 ipcMain.handle('win:moveBy', (_e, dx) => {
-  if (!win || dragOrigin || peeking) return { atEdge: false };
+  if (!win || dragOrigin || peeking || fallTimer || hopTimer) return { atEdge: false };
   const b = win.getBounds();
   const wa = workArea();
   const m = sideMargin();
@@ -233,8 +254,70 @@ ipcMain.handle('win:moveBy', (_e, dx) => {
   let atEdge = false;
   if (nx <= minX) { nx = minX; atEdge = true; }
   else if (nx >= maxX) { nx = maxX; atEdge = true; }
-  setBoundsSafe(nx, wa.y + wa.height - size.h);
+  setBoundsSafe(nx, perch ? perch.y - size.h : wa.y + wa.height - size.h);
+  if (perch && (nx + size.w / 2 < perch.x1 || nx + size.w / 2 > perch.x2)) startFall(); // walked off the end
   return { atEdge };
+});
+
+// Look at the screen for edges to stand on. Bloop is left out of the picture, so the ledge under it still shows.
+// A look costs about 0.2 s of CPU, so Bloop looks only before a jump, after a drop, and every few seconds while on a ledge.
+async function scanLedges(force) {
+  if (scanning || !roam || !win || win.isDestroyed() || mode !== 'compact' || peeking || dragOrigin || (!force && !perch)) return;
+  scanning = true;
+  try {
+    const d = screen.getDisplayMatching(win.getBounds());
+    let src;
+    win.setContentProtection(true);
+    try {
+      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.bounds.width / 2), height: Math.round(d.bounds.height / 2) } });
+      src = sources.find((s) => String(s.display_id) === String(d.id)) || sources[0];
+    } finally { if (win && !win.isDestroyed()) win.setContentProtection(false); }
+    if (!roam || !src || src.thumbnail.isEmpty()) return;
+    const { width: iw, height: ih } = src.thumbnail.getSize();
+    const kx = d.bounds.width / iw, ky = d.bounds.height / ih;
+    const wa = d.workArea;
+    ledges = perches.findLedges(src.thumbnail.toBitmap(), iw, ih, { skipText: !roamText })
+      .map((l) => ({ x1: d.bounds.x + l.x1 * kx, x2: d.bounds.x + (l.x2 + 1) * kx, y: d.bounds.y + l.y * ky }))
+      .filter((l) => l.y >= Math.max(wa.y + 150 * scale, wa.y + wa.height * (1 - roamHigh)) && l.y < wa.y + wa.height - 10); // not too high, room for the cat above, and not the bottom itself
+    // the ledge underfoot is gone (the window moved, closed or scrolled): fall
+    if (perch && !hopTimer && !ledges.some((l) => Math.abs(l.y - perch.y) <= 2 * ky && l.x1 < perch.x2 && l.x2 > perch.x1)) startFall();
+  } catch { /* no screen access right now; try again next time */ } finally { scanning = false; }
+}
+ipcMain.on('win:roam', (_e, on, text, high) => {
+  roamText = !!text;
+  roamHigh = Math.max(0.05, Math.min(1, Number(high) || 1 / 6));
+  roam = !!on;
+  clearInterval(scanTimer);
+  scanTimer = null;
+  ledges = [];
+  if (roam) scanTimer = setInterval(scanLedges, 4000);
+  else if (perch || hopTimer) startFall(); // back down to the bottom
+});
+// Jump to a ledge within reach (or back down to the bottom). Returns the direction, or null when there's nowhere to go.
+const canHop = () => roam && win && !win.isDestroyed() && mode === 'compact' && !dragOrigin && !peeking && !fallTimer && !hopTimer;
+ipcMain.handle('win:hop', async () => {
+  if (!canHop()) return null;
+  await scanLedges(true);
+  if (!canHop()) return null; // dragged, or the ledge underfoot went away while looking
+  const b = win.getBounds();
+  const wa = workArea();
+  const bottom = { x1: wa.x, x2: wa.x + wa.width, y: wa.y + wa.height, bottom: true };
+  const hop = perches.pickHop(perch ? [...ledges, bottom] : ledges, b.x + size.w / 2, b.y + size.h, { catW: catW(), reachX: 360 * scale, reachUp: 300 * scale, reachDown: 420 * scale });
+  if (!hop) return null;
+  const m = sideMargin();
+  const x0 = b.x, y0 = b.y;
+  const x1 = Math.max(wa.x - m, Math.min(hop.x - size.w / 2, wa.x + wa.width - size.w + m));
+  const y1 = hop.ledge.y - size.h;
+  const ctl = 2 * (Math.min(y0, y1) - 70 * scale) - (y0 + y1) / 2; // the arc peaks 70px above the higher end
+  const t0 = Date.now();
+  perch = null;
+  hopTimer = setInterval(() => {
+    if (!win || win.isDestroyed()) return stopHop();
+    const t = Math.min(1, (Date.now() - t0) / 650);
+    setBoundsSafe(x0 + (x1 - x0) * t, (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * ctl + t * t * y1);
+    if (t >= 1) { stopHop(); perch = hop.ledge.bottom ? null : hop.ledge; }
+  }, 16);
+  return { dir: x1 >= x0 ? 1 : -1 };
 });
 
 ipcMain.handle('win:cursor', () => {
@@ -244,6 +327,8 @@ ipcMain.handle('win:cursor', () => {
 
 ipcMain.on('win:dragStart', (_e, sx, sy) => {
   stopFall();
+  stopHop();
+  perch = null;
   peeking = false;
   const b = win.getBounds();
   dragOrigin = { sx, sy, x: b.x, y: b.y };
@@ -252,7 +337,7 @@ ipcMain.on('win:dragMove', (_e, sx, sy) => {
   if (!dragOrigin) return;
   setBoundsSafe(dragOrigin.x + sx - dragOrigin.sx, dragOrigin.y + sy - dragOrigin.sy);
 });
-ipcMain.on('win:dragEnd', () => { dragOrigin = null; startFall(); });
+ipcMain.on('win:dragEnd', () => { dragOrigin = null; startFall(); scanLedges(true); }); // the fall picks up the new ledges mid-air
 
 // Peek mode: half the cat hangs off the right edge of the screen.
 const peekX = (wa, w) => (peekSide === 'left' ? wa.x - Math.round(w / 2) : wa.x + wa.width - Math.round(w / 2));
@@ -260,6 +345,8 @@ ipcMain.on('win:peek', (_e, on, side) => {
   if (!win) return;
   if (side === 'left' || side === 'right') peekSide = side;
   stopFall();
+  stopHop();
+  perch = null;
   const wa = workArea();
   const floor = wa.y + wa.height - size.h;
   peeking = !!on;
@@ -274,6 +361,8 @@ ipcMain.on('win:mode', (_e, m) => {
   const bottom = b.y + b.height;
   const n = sizeFor(m);
   mode = m;
+  stopHop();
+  perch = null; // closing the chat falls back onto the same ledge, if it's still there
   size = { ...n };
   const wa = workArea();
   const x = Math.max(wa.x, Math.min(Math.round(cx - n.w / 2), wa.x + wa.width - n.w));
@@ -984,6 +1073,7 @@ ipcMain.handle('memory:removeEntry', (_e, target, text) => memory.memory({ actio
 ipcMain.handle('memory:removeSkill', (_e, name) => memory.skill({ action: 'delete', name }));
 ipcMain.handle('memory:open', () => { fs.mkdirSync(memory.dir, { recursive: true }); return shell.openPath(memory.dir); });
 ipcMain.handle('memory:forget', () => { memory.forget(); return true; });
+ipcMain.handle('memory:findChats', (_e, query) => memory.findChats(String(query || '').slice(0, 200), 20) || []);
 ipcMain.handle('memory:logChat', (_e, user, reply) => { memory.logChat(user, reply); return true; });
 
 ipcMain.handle('obsidian:clear', () => { const cfg = loadIntegrations(); cfg.obsidianVault = ''; saveIntegrations(cfg); return { ok: true }; });
