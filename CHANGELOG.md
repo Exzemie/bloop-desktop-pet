@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Lighter when idle.** With hold-to-talk on, the speech model (about 380 MB) no longer loads at startup: it loads on your first press of the Copilot key and is freed after 10 minutes without talking. Measured idle memory went from about 730 MB to 335 MB. The first sentence after a break takes about 3 seconds longer.
+- **Music listening sleeps in silence (Windows).** After 20 seconds of quiet it stops capturing system sound and wakes when your speakers play again, even quietly, using the level Windows already reports. Idle CPU went from about 2.4% to 1.3% of the PC.
+- **Calmer.** Bloop rests more and does tricks, dances and zoomies less often. It also walks about half as much, which is the costly part (moving the window).
+- **Cheaper resting.** While Bloop rests or sleeps, its frame-by-frame tail, blink and breathing animations are stepped 10 times a second instead of 60. They look the same and take about half the drawing work.
+- **Fix:** the music panel's song info now refreshes every second. Before, it only updated after you pressed one of its buttons.
 - **Roaming.** A new setting (Settings > Behavior, "Jump onto windows, bars and icons") lets Bloop jump onto edges it finds on your screen: window tops, bars, buttons, icon rows. It walks along them, falls off the ends and drops down when a window moves away. By default it skips text and stands only on solid lines, bars, buttons and icons; "Stand on" lets it use text too. "How high it can go" keeps it near the bottom: the bottom sixth of the screen by default, up to anywhere. It looks at the screen only before a jump and every 4 seconds while standing on something; the screenshot stays in memory.
 - **Search past chats.** A search box in Settings > AI, under "Save chats", finds your saved chats as you type and shows the date, what you asked and what Bloop said.
 

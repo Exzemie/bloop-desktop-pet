@@ -183,6 +183,8 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   if (saved.settings && saved.settings.alwaysOnTop === false) win.setAlwaysOnTop(false);
   win.loadFile(path.join(__dirname, 'index.html'));
+  // Listening sleeps while the speakers are silent; the page asks to start again when sound comes back (needs the gesture too).
+  ipcMain.on('music:wake', () => { if (win && !win.isDestroyed()) win.webContents.executeJavaScript('startMusic()', true).catch(() => {}); });
   win.webContents.once('did-finish-load', () => {
     // Listening to music needs a "user gesture"; executeJavaScript(…, true) supplies one.
     if (saved.settings && saved.settings.listen) {

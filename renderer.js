@@ -263,24 +263,25 @@ function pickBehavior() {
   if (appState.settings.peek) return r < 0.75 ? ['idle', rand(4000, 9000)] : ['sleep', rand(10000, 25000)];
   if (appState.settings.care !== false && appState.care.hunger > 78 && r < 0.3) return ['sad', 4500];
   if (!appState.settings.wander) {
-    if (r < 0.4) return ['idle', rand(3000, 7000)];
-    if (r < 0.55 && antics) return pickExtra();
-    if (r < 0.7) return ['dance', 4000];
-    if (r < 0.85) return ['jump', 1600];
-    if (r < 0.92) return ['stretch', 3400];
+    if (r < 0.7) return ['idle', rand(6000, 15000)];
+    if (r < 0.78 && antics) return pickExtra();
+    if (r < 0.84) return ['dance', 4000];
+    if (r < 0.9) return ['jump', 1600];
+    if (r < 0.95) return ['stretch', 3400];
     return ['sleep', rand(8000, 20000)];
   }
   if (late && r < 0.25) return ['sleep', rand(15000, 40000)];
   if (appState.settings.roam && Math.random() < 0.3) return ['jump', 1600]; // a jump hops onto a ledge when one is in reach
-  if (r < 0.30) return ['walk', rand(2500, 7000)];
-  if (r < 0.40) return ['idle', rand(2000, 5000)];
-  if (r < 0.58) return antics ? pickExtra() : ['idle', rand(2000, 5000)];
-  if (r < 0.64) return ['dance', 4000];
-  if (r < 0.69) return ['jump', 1600];
-  if (r < 0.73) return ['spin', 1800];
-  if (r < 0.78) return ['zoomies', 2500];
-  if (r < 0.82) return ['stretch', 3400];
-  if (r < 0.87) return ['chase', 6000];
+  // mostly walking and resting; tricks are a treat, not a loop
+  if (r < 0.25) return ['walk', rand(2500, 7000)];
+  if (r < 0.70) return ['idle', rand(6000, 15000)];
+  if (r < 0.78) return antics ? pickExtra() : ['idle', rand(6000, 15000)];
+  if (r < 0.81) return ['dance', 4000];
+  if (r < 0.84) return ['jump', 1600];
+  if (r < 0.86) return ['spin', 1800];
+  if (r < 0.88) return ['zoomies', 2500];
+  if (r < 0.91) return ['stretch', 3400];
+  if (r < 0.93) return ['chase', 6000];
   return ['sleep', rand(8000, 20000)];
 }
 
@@ -345,6 +346,23 @@ async function pollCursor() {
   } catch { /* ignore */ }
   setTimeout(pollCursor, 120);
 }
+
+// Resting animations (tail, blink, breathing) change a few times a second, but Chromium recomputes them 60 times a
+// second: about 0.8% of the whole PC. While Bloop rests, its frame-by-frame (steps) animations are paused and moved on
+// by hand 10 times a second instead, which looks the same. Smooth looks, tricks and talking keep full speed.
+const SLOW_STATES = new Set(['idle', 'sleep']);
+setInterval(() => {
+  const slow = SLOW_STATES.has(state) && !chatOpen && !dragging && !petEl.classList.contains('talking');
+  const t = document.timeline.currentTime;
+  for (const a of document.getAnimations()) {
+    if (a._steps === undefined) a._steps = a instanceof CSSAnimation && petEl.contains(a.effect.target) && a.effect.getKeyframes().every((k) => /^steps/.test(k.easing));
+    if (!a._steps) continue;
+    if (slow) {
+      if (a.playState === 'running') { a._t0 = t - a.currentTime; a.pause(); }
+      if (a._t0 != null) a.currentTime = t - a._t0;
+    } else if (a._t0 != null) { a._t0 = null; a.play(); }
+  }
+}, 100);
 
 // ---------------------------------------------------------------------------
 // Speech bubble, pinned note, chat messages
@@ -1351,7 +1369,7 @@ async function handleCommand(raw) {
     case 'settings': showSettings(true); break;
     case 'listen': {
       const a = arg.toLowerCase();
-      if (a === 'off' || (a === '' && music.on)) { stopMusic(); addMsg('pet', 'Stopped listening.'); break; }
+      if (a === 'off' || (a === '' && (music.on || soundGate()))) { stopMusic(); addMsg('pet', 'Stopped listening.'); break; }
       if (!['', 'on', 'system', 'mic'].includes(a)) { addMsg('pet', 'Try: /listen  ·  /listen mic  ·  /listen off'); break; }
       const res = await startMusic(a === 'mic' ? 'mic' : 'system');
       if (res.ok) addMsg('pet', res.mode === 'mic'
@@ -2225,7 +2243,7 @@ async function renderSettings() {
   toggle('Follow Claude Code (thinking, tools, writing, done)', () => !!S.watchAgents, (v) => setAgentWatch(v));
   note('Watches Claude Code\'s own session files for what kind of step it is on. Nothing is read, kept or sent. Covers the CLI, the desktop Code tab and editor extensions.');
   note('Notices that you type or scroll, never what. ' + (inputStats.hook ? 'Listener running.' : 'Needs the optional input listener.'));
-  toggle('Listen to music', () => S.listen && music.on, () => toggleListen());
+  toggle('Listen to music', () => S.listen && (music.on || soundGate()), () => toggleListen());
   select('Listen using', [['system', 'System'], ['mic', 'Mic']], () => S.listenMode || 'system', (v) => { S.listenMode = v; if (music.on) startMusic(v); });
   note('Only volume and beat are analysed. Nothing is recorded or saved.');
   toggle('Music panel: song name + controls', () => S.mediaControls !== false, (v) => { S.mediaControls = v; });
@@ -2509,7 +2527,13 @@ const talkHint = (text, ms) => {
   input.placeholder = text || input.dataset.placeholder;
   if (text && ms) talkHintTimer = setTimeout(() => { input.placeholder = input.dataset.placeholder; }, ms);
 };
+// The loaded speech model takes about 380 MB, so it is freed after a while without talking. Loading it again takes a few
+// seconds, which runs while you are still holding the key and talking.
+const STT_REST_MS = 10 * 60 * 1000;
+let sttRest = 0;
 function sttWorker() {
+  clearTimeout(sttRest);
+  sttRest = setTimeout(() => { if (stt && !rec) { stt.terminate(); stt = null; } }, STT_REST_MS);
   if (stt) return stt;
   stt = new Worker('stt-worker.js', { type: 'module' });
   stt.onmessage = ({ data }) => {
@@ -2551,11 +2575,11 @@ async function stopRecording() {
   for (const c of r.chunks) { audio.set(c, at); at += c.length; }
   return audio;
 }
-async function setCopilotTalk(on) {
+async function setCopilotTalk(on, preload = true) {
   appState.settings.copilotTalk = on;
   const r = await window.pet.talk.enable(on);
   if (!r.ok) { appState.settings.copilotTalk = false; addMsg('pet', r.error); }
-  else if (on) sttWorker();
+  else if (on && preload) sttWorker(); // turning it on downloads the model now, with progress, not on the first word
   save();
 }
 window.pet.talk.onEvent(async (ev) => {
@@ -2563,6 +2587,7 @@ window.pet.talk.onEvent(async (ev) => {
     if (!chatOpen) openChat();
     talkHint('Listening… let go of the Copilot key to send');
     startRecording();
+    sttWorker(); // loads the model while you talk, if it was freed
   } else if (ev.type === 'up') {
     const audio = await stopRecording();
     if (!audio || audio.length < 16000 * 0.4) { talkHint("Too short. Hold the Copilot key while you talk.", 4000); return; }
@@ -2653,6 +2678,7 @@ const predictedPos = () => {
   return media.dur > 0 ? Math.min(media.dur, media.pos + live) : media.pos + live;
 };
 window.pet.media.onState((s) => {
+  if (s.peak > 0.001 && soundGate() && !music.on && Date.now() - (music.wokeAt || 0) > 5000) { music.wokeAt = Date.now(); window.pet.wakeMusic(); }
   const now = performance.now();
   const same = s.title === media.title && s.artist === media.artist;
   let status = s.status;
@@ -2686,6 +2712,10 @@ mEl.vol.addEventListener('input', () => {
   clearTimeout(volTimer);
   volTimer = setTimeout(() => { window.pet.media.cmd('vol', mEl.vol.value / 100); setTimeout(() => { volHold = 0; }, 1500); }, 60);
 });
+// Capturing system sound costs about 1% CPU even in silence. On Windows the media helper reports the speaker level once a
+// second for almost nothing, so after a quiet spell the capture stops and the helper wakes it when sound comes back.
+const soundGate = () => window.pet.platform === 'win32' && !!appState.settings.listen && (appState.settings.listenMode || 'system') === 'system';
+const syncMedia = () => setMediaRunning((music.playing && mediaWanted()) || (soundGate() && !music.on));
 function setMediaRunning(on) {
   if (on === mediaOn) return;
   mediaOn = on;
@@ -2781,7 +2811,7 @@ function stopMusic(keepSetting) {
   clearInterval(music.tempoTimer);
   music.timer = music.fluxTimer = music.tempoTimer = null;
   music.fluxAn = null; music.fT = []; music.fV = []; music.bpm = 0; music.altBpm = 0; music.altCount = 0;
-  setMediaRunning(false); setWide(0);
+  setWide(0);
   try { if (music.stream) music.stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
   try { if (music.ctx) music.ctx.close(); } catch { /* ignore */ }
   music.stream = null;
@@ -2793,10 +2823,11 @@ function stopMusic(keepSetting) {
   petEl.classList.remove('beat');
   if (state === 'groove') enter('idle', 500);
   if (!keepSetting) { appState.settings.listen = false; save(); }
+  syncMedia();
 }
 
 async function toggleListen() {
-  if (music.on) { stopMusic(); say('Okay, not listening any more.', 3000); return; }
+  if (music.on || soundGate()) { stopMusic(); say('Okay, not listening any more.', 3000); return; }
   const r = await startMusic();
   if (r.ok) say(r.mode === 'mic' ? 'Listening through the mic. Play something.' : 'Listening to your system audio. Play something.', 5000);
 }
@@ -2967,7 +2998,8 @@ function musicTick() {
   const showVis = music.playing && !chatOpen && !appState.settings.peek;
   visEl.classList.toggle('hidden', !showVis);
   applyMediaUI();
-  setMediaRunning(music.playing && mediaWanted());
+  syncMedia();
+  if (soundGate() && !music.playing && music.quietSince && now - music.quietSince > 20000) { stopMusic(true); return; } // silent: sleep until sound
   setWide(showVis && (appState.settings.mediaControls || appState.settings.mediaTime) ? wideFor() : 0);
   if (showVis) visEl.classList.toggle('flip', window.screenX + window.innerWidth / 2 > screen.availWidth / 2);
   if (showVis) { drawVis(); visBpm.textContent = music.bpm ? Math.round(music.bpm) + ' BPM' : 'LISTENING'; }
@@ -3454,7 +3486,7 @@ const ACC_LINES = { party: 'Party time.', crown: 'Bow before me.', wizard: 'I am
     inputStats.hookError = r.error || '';
     if (!r.ok) { appState.settings.inputReactions = false; save(); }
   }
-  if (appState.settings.copilotTalk) setCopilotTalk(true);
+  if (appState.settings.copilotTalk) setCopilotTalk(true, false); // the model loads on the first press, not at startup
   syncRoam();
   if (appState.settings.peek) window.pet.peek(true, peekSide());
   const st = await refreshStatus();
