@@ -27,7 +27,7 @@ const DEFAULTS = {
   look: { style: 'cat', fur: 'white', pattern: 'solid', furColor: '', lit: '', acc: '', render: '', paint: {}, paintA: '', paintB: '' },
   care: { hunger: 25, affection: 60, bond: 0, fed: 0, last: 0 },
   settings: {
-    wander: true, aiThoughts: true, inputReactions: false, watchAgents: false, peek: false, peekSide: 'right', stretchEvery: 45, waterEvery: 60, sound: true,
+    wander: true, roam: false, roamText: false, roamHigh: 0.1667, aiThoughts: true, inputReactions: false, watchAgents: false, peek: false, peekSide: 'right', stretchEvery: 45, waterEvery: 60, sound: true,
     aiStyle: 'balanced', aiPersona: 'friendly', aiCustom: '', aiMemory: 16, aiThoughtsCloud: false, aiFallbackLocal: false, helperModels: {}, aiRouteChat: false, aiSaveChats: true,
     showThinking: false, updateCheck: true, visScale: 1, antics: true, care: true, mediaControls: true, mediaTime: true, mediaVolume: true, scale: 1, opacity: 1, speed: 1, volume: 0.6, alwaysOnTop: true, listen: false, listenMode: 'system', idleSleep: 5,
   },
@@ -253,6 +253,8 @@ function pickExtra() {
   return ['lookaround', 4000];
 }
 
+function syncRoam() { window.pet.setRoam(!!(appState.settings.roam && appState.settings.wander), !!appState.settings.roamText, appState.settings.roamHigh); }
+
 function pickBehavior() {
   const late = new Date().getHours() >= 23 || new Date().getHours() < 6;
   const r = Math.random();
@@ -269,6 +271,7 @@ function pickBehavior() {
     return ['sleep', rand(8000, 20000)];
   }
   if (late && r < 0.25) return ['sleep', rand(15000, 40000)];
+  if (appState.settings.roam && Math.random() < 0.3) return ['jump', 1600]; // a jump hops onto a ledge when one is in reach
   if (r < 0.30) return ['walk', rand(2500, 7000)];
   if (r < 0.40) return ['idle', rand(2000, 5000)];
   if (r < 0.58) return antics ? pickExtra() : ['idle', rand(2000, 5000)];
@@ -288,7 +291,11 @@ async function loop() {
       if (chatOpen) {
         if (now >= stateUntil && state !== 'idle') enter('idle', 1000);
       } else {
-        if (now >= stateUntil) { const [s, ms] = pickBehavior(); enter(s, ms); }
+        if (now >= stateUntil) {
+          const [s, ms] = pickBehavior();
+          enter(s, ms);
+          if (s === 'jump' && appState.settings.roam) window.pet.hop().then((h) => { if (h && h.dir !== dir) { dir = h.dir; flip(); } }).catch(() => {});
+        }
         if (state === 'walk' || state === 'zoomies') {
           const r = await window.pet.moveBy(dir * Math.max(1, Math.round((state === 'walk' ? 3 : 9) * spd())));
           if (r.atEdge) { dir = -dir; flip(); }
@@ -2057,6 +2064,23 @@ async function renderAISettings({ sec, note, row, range, toggle, select, num, bt
   note('Deleting here applies from the next chat. /memory forget wipes the memory and saved chats.');
   toggle('Save chats so I can search them', () => S.aiSaveChats !== false, (v) => { S.aiSaveChats = v; });
   note('Kept on this computer for 90 days, so I can look up what we said before. /memory forget deletes them.');
+  const q = h('input', 'set-wide');
+  q.type = 'text'; q.placeholder = 'a few words'; q.value = chatQuery;
+  row('Search past chats', q).querySelector('label').htmlFor = q.id = 'chat-search';
+  const found = h('div');
+  settingsBody.appendChild(found);
+  let seq = 0;
+  const runSearch = async () => {
+    const mine = ++seq; chatQuery = q.value;
+    const hits = q.value.trim() ? await window.pet.memory.findChats(q.value) : null;
+    if (mine !== seq) return; // a newer search started while this one ran
+    found.replaceChildren();
+    if (!hits) return;
+    if (!hits.length) { found.appendChild(h('div', 'set-note', 'No saved chats mention that.')); return; }
+    for (const e of hits) found.appendChild(h('div', 'set-note chat-hit', new Date(e.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + '\nYou: ' + e.user + '\nBloop: ' + e.bloop));
+  };
+  q.addEventListener('input', runSearch); // a search takes a few ms, so no need to wait for typing to stop
+  if (chatQuery) runSearch();
   range('Memory', 4, 40, 2, () => memorySize(), (v) => { S.aiMemory = v; }, (v) => v + ' messages');
   note('How many recent messages I send with each question, at most (older ones drop off a few at a time). More remembers more, but is slower and (in the cloud) costs more. Lasting facts go in my long-term memory instead: /memory.');
 
@@ -2073,6 +2097,7 @@ async function renderAISettings({ sec, note, row, range, toggle, select, num, bt
   note('0 = no limit. Today: ' + cloudReq + ' cloud requests (one question can take several while I use tools). /usage has the details.');
 }
 
+let chatQuery = ''; // the past-chat search, kept when settings redraw
 async function renderSettings() {
   if (painterOpen) { drawPainter(); return; }
   const keep = settingsEl.scrollTop;
@@ -2180,7 +2205,11 @@ async function renderSettings() {
   note(careReport());
 
   sec('03 / BEHAVIOR');
-  toggle('Wander around', () => S.wander, (v) => { S.wander = v; });
+  toggle('Wander around', () => S.wander, (v) => { S.wander = v; syncRoam(); });
+  toggle('Jump onto windows, bars and icons', () => !!S.roam, (v) => { S.roam = v; syncRoam(); });
+  if (S.roam) select('Stand on', [['solid', 'Lines, bars, buttons and icons'], ['all', 'Anything with an edge, text too']], () => (S.roamText ? 'all' : 'solid'), (v) => { S.roamText = v === 'all'; syncRoam(); });
+  if (S.roam) select('How high it can go', [['0.1667', 'Bottom sixth of the screen'], ['0.3333', 'Bottom third'], ['0.5', 'Bottom half'], ['1', 'Anywhere']], () => String(S.roamHigh || 0.1667), (v) => { S.roamHigh = +v; syncRoam(); });
+  note('Bloop looks at your screen for edges to stand on: before each jump, and every 4 seconds while standing on one. The pictures stay in memory on this computer and are never saved or sent. Needs "Wander around" on.');
   toggle('Random antics (yawns, tricks, props)', () => S.antics !== false, (v) => { S.antics = v; });
   toggle('Hunger and mood', () => S.care !== false, (v) => { S.care = v; });
   note('With hunger on, Bloop gets hungry over time. Feed it from the right-click menu or /feed. /status shows mood and bond level.');
@@ -2283,7 +2312,7 @@ async function renderSettings() {
     appState.look = { ...DEFAULTS.look };
     appState.accent = '';
     appState.theme = 'classic';
-    save(); applyTheme(); applyLook(); applyScale();
+    save(); applyTheme(); applyLook(); applyScale(); syncRoam();
     window.pet.setScale(1); window.pet.setAlwaysOnTop(true); window.pet.setChatSize(360, 580);
     renderSettings();
   });
@@ -3161,7 +3190,7 @@ window.pet.onMenuAction((a) => {
       if (chatOpen) addMsg('pet', t); else say(t, 4000);
       break;
     }
-    case 'toggle-wander': appState.settings.wander = !appState.settings.wander; save(); break;
+    case 'toggle-wander': appState.settings.wander = !appState.settings.wander; save(); syncRoam(); break;
     case 'toggle-ai': appState.settings.aiThoughts = !appState.settings.aiThoughts; save(); break;
     case 'toggle-input': setInputReactions(!appState.settings.inputReactions); break;
     case 'toggle-stretch': appState.settings.stretchEvery = appState.settings.stretchEvery > 0 ? 0 : 45; save(); resetNudges(); break;
@@ -3426,6 +3455,7 @@ const ACC_LINES = { party: 'Party time.', crown: 'Bow before me.', wizard: 'I am
     if (!r.ok) { appState.settings.inputReactions = false; save(); }
   }
   if (appState.settings.copilotTalk) setCopilotTalk(true);
+  syncRoam();
   if (appState.settings.peek) window.pet.peek(true, peekSide());
   const st = await refreshStatus();
   setInterval(refreshStatus, 30000);

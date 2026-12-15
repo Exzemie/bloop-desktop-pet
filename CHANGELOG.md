@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Roaming.** A new setting (Settings > Behavior, "Jump onto windows, bars and icons") lets Bloop jump onto edges it finds on your screen: window tops, bars, buttons, icon rows. It walks along them, falls off the ends and drops down when a window moves away. By default it skips text and stands only on solid lines, bars, buttons and icons; "Stand on" lets it use text too. "How high it can go" keeps it near the bottom: the bottom sixth of the screen by default, up to anywhere. It looks at the screen only before a jump and every 4 seconds while standing on something; the screenshot stays in memory.
+- **Search past chats.** A search box in Settings > AI, under "Save chats", finds your saved chats as you type and shows the date, what you asked and what Bloop said.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.

@@ -324,6 +324,7 @@ body.peek.peek-left #bubble, body.peek.peek-left #pin, body.peek.peek-left #pomo
 }
 /* Settings > memory and skills: one line per entry with a delete button */
 .mem-row { align-items: flex-start; }
+.chat-hit { white-space: pre-wrap; word-break: break-word; border-left: 2px solid var(--line); padding-left: 8px; margin: 6px 0; -webkit-user-select: text; user-select: text; }
 .mem-row .mem-text { flex: 1; font-size: 12px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
 /* a Save / Skip question in the chat */
 .msg.ask { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 12px; }
