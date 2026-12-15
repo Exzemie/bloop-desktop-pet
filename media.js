@@ -43,14 +43,22 @@ const PS_SCRIPT = [
   '  }',
   '  public static float Get() { float v; Ep().GetMasterVolumeLevelScalar(out v); return v; }',
   '  public static void Set(float v) { Guid g = Guid.Empty; Ep().SetMasterVolumeLevelScalar(v, ref g); }',
+  '  public static float Peak() {',
+  '    var en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject());',
+  '    IMMDevice dev; en.GetDefaultAudioEndpoint(0, 1, out dev);',
+  '    Guid iid = typeof(IAudioMeterInformation).GUID; object o; dev.Activate(ref iid, 23, IntPtr.Zero, out o);',
+  '    float p; ((IAudioMeterInformation)o).GetPeakValue(out p); return p;',
+  '  }',
   '}',
+  '[Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
+  'interface IAudioMeterInformation { int GetPeakValue(out float p); }',
   '"@',
   "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]",
   'function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); [void]$t.Wait(4000); $t.Result }',
   '$null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]',
   '$mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])',
   'function Emit {',
-  "  $o = @{ title = ''; artist = ''; status = 'none'; pos = 0; dur = 0; vol = -1 }",
+  "  $o = @{ title = ''; artist = ''; status = 'none'; pos = 0; dur = 0; vol = -1; peak = -1 }",
   '  try {',
   '    $s = $mgr.GetCurrentSession()',
   '    if ($s) {',
@@ -67,6 +75,7 @@ const PS_SCRIPT = [
   '    }',
   '  } catch { }',
   '  try { $o.vol = [double][BloopVol]::Get() } catch { }',
+  '  try { $o.peak = [double][BloopVol]::Peak() } catch { }',
   '  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress)); [Console]::Out.Flush()',
   '}',
   'function Cmd($line) {',
@@ -136,12 +145,15 @@ module.exports = function createMedia({ send }) {
           const o = JSON.parse(line);
           const st = String(o.status || 'none').toLowerCase();
           // playing / paused are definite; "changing" and "opened" are transitions the UI should ride through
-          emit({ title: o.title || '', artist: o.artist || '', status: st === 'playing' ? 'playing' : (st === 'paused' || st === 'stopped') ? 'paused' : (st === 'changing' || st === 'opened') ? 'changing' : 'none', pos: +o.pos || 0, dur: +o.dur || 0, vol: o.vol >= 0 ? +o.vol : -1 });
+          emit({ title: o.title || '', artist: o.artist || '', status: st === 'playing' ? 'playing' : (st === 'paused' || st === 'stopped') ? 'paused' : (st === 'changing' || st === 'opened') ? 'changing' : 'none', pos: +o.pos || 0, dur: +o.dur || 0, vol: o.vol >= 0 ? +o.vol : -1, peak: o.peak >= 0 ? +o.peak : -1 });
         } catch { /* partial line */ }
       }
     });
     proc.on('error', () => { proc = null; });
     proc.on('exit', () => { proc = null; });
+    // Windows PowerShell's ReadLineAsync on a piped stdin blocks until a line comes in, so the helper's own once-a-second
+    // report never fires: ask for it instead.
+    timer = setInterval(() => writeWin('poll'), 1000);
   }
   const writeWin = (line) => { try { if (proc && proc.stdin.writable) proc.stdin.write(line + '\n'); } catch { /* ignore */ } };
 

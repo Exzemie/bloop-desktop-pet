@@ -117,6 +117,9 @@ beat, floats music notes, and shows a little equalizer with the tempo, the song 
 and a volume slider (each part can be switched off in Settings; drag the panel's outer top corner to resize it).
 
 * It uses your **system audio output** (what you hear), not the microphone. On Windows this just works.
+* On Windows, listening sleeps after 20 seconds of silence (capturing sound costs about 1% CPU even when nothing
+  plays) and wakes within a second or two when your speakers play again. Sound you can't hear, at volume 0 or muted,
+  doesn't wake it.
 * Only the **volume and beat** are analysed, live. **Nothing is recorded, saved, or sent anywhere**, and the audio is never played back.
 * `/listen mic` uses the microphone instead, as a fallback. Same rule: levels only.
 * On macOS (and some Linux setups), system audio capture usually isn't available when running with `npm start`. Use `/listen mic` there.
@@ -148,6 +151,8 @@ Off by default. Turn on **Hold the Copilot key to talk to me** in Settings (05 /
   more mistakes), *Whisper base* (most accurate, slower; on the graphics chip when it can) or *Whisper tiny*.
 * The first time you use a model, it downloads (Moonshine base: about 65 MB) once from Hugging Face; after that it
   works offline.
+* The loaded model takes about 380 MB of memory, so Bloop loads it on your first press and frees it after 10 minutes
+  without talking. The first sentence after a break waits about 3 seconds longer while it loads.
 * The Copilot key sends Win+Shift+F23. A small helper (a PowerShell keyboard hook) catches F23 so Windows no longer
   opens Copilot while this is on. It only watches for that one key, and it quits when Bloop does.
 

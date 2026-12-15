@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('pet', {
   moveBy: (dx) => ipcRenderer.invoke('win:moveBy', dx),
   hop: () => ipcRenderer.invoke('win:hop'),
+  wakeMusic: () => ipcRenderer.send('music:wake'),
   setRoam: (on, text, high) => ipcRenderer.send('win:roam', on, text, high),
   cursor: () => ipcRenderer.invoke('win:cursor'),
   dragStart: (sx, sy) => ipcRenderer.send('win:dragStart', sx, sy),
