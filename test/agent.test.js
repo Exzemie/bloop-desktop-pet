@@ -212,3 +212,20 @@ test('steering: a message sent while the final answer is written keeps the reque
   assert.ok(t.seen[1].messages.some((m) => /and make it blue/.test(m.content)));
   assert.deepEqual(t.said, [], 'no computer control, so no Stop button');
 });
+
+test('live view: the automatic screenshot carries its notes (where the click landed, whether anything changed)', async () => {
+  const runTool = async (n) => (n === 'screen_capture' ? { text: 'Screenshot attached. The small red ring shows where your last click landed.', image: 'img' } : { text: n + ' ok' });
+  const t = setup([call('screen_capture'), call('mouse_click', { x: 5, y: 5 }), say('Done.')], { runTool, cloud: false });
+  await t.chat(convo('click it'));
+  const auto = t.seen[2].messages.find((m) => m.images);
+  assert.match(auto.content, /taken automatically.*red ring shows where your last click landed/s);
+});
+
+test('cloud screenshots off: the list of what can be clicked is withheld too, since it is screen content', async () => {
+  const runTool = async (n) => (n === 'screen_capture' ? { text: 'This model cannot see images, so here is what can be clicked: 1 button "Pay Alice"', elements: '1 button "Pay Alice"' } : { text: n + ' ok' });
+  const t = setup([call('screen_capture'), say('ok')], { runTool, cloud: true }); // the fake provider has cloudVision off
+  await t.chat(convo('what is on my screen'));
+  const toolMsg = t.seen[1].messages.find((m) => m.role === 'tool');
+  assert.match(toolMsg.content, /Screenshot NOT sent/);
+  assert.doesNotMatch(JSON.stringify(t.seen[1].messages), /Pay Alice/);
+});

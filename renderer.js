@@ -2316,6 +2316,7 @@ async function renderSettings() {
       select('Risky actions', [['always', 'Ask every time'], ['off', 'Block them']], () => cp.danger, (v) => { cp.danger = v; setCP({ danger: v }); });
       note('Risky = delete and close shortcuts, Win/Cmd shortcuts, sleep, opening programs, and shell commands. These always ask, even during a task.');
       select('Bloop\'s cursor', CURSOR_LOOKS, () => appState.settings.cursorLook || 'arrow', (v) => { appState.settings.cursorLook = v; });
+      select('Screenshot size', [['1024', 'Normal (1024 px wide)'], ['768', 'Smaller (768 px): faster for local models, less detail']], () => String(cp.shotWidth || 1024), (v) => { cp.shotWidth = Number(v); setCP({ shotWidth: Number(v) }); });
       select('Pointer speed', [['slow', 'Slow (easy to follow)'], ['normal', 'Normal'], ['fast', 'Fast']], () => appState.settings.pointerSpeed || 'normal', (v) => { appState.settings.pointerSpeed = v; });
       note('The cursor Bloop shows on screen when it clicks, scrolls or drags. It uses your accent colour, shows what Bloop is doing, and glides at this speed. While Bloop works, a Stop button sits at the top of the screen, and anything you type in the chat is added to the task.');
       btn('Revoke session approvals', async (b) => { await window.pet.control.revoke(); b.textContent = 'Revoked'; });
@@ -3082,7 +3083,13 @@ window.pet.schedule.onRun(async (prompt) => {
     }
   } finally { runningScheduled = false; }
 });
+// While Bloop works on the computer, a Stop badge sits on the pet (main.js falls back to a bar at the top of the
+// screen when the pet is hidden).
+const stopBadge = $('stop-badge');
+window.pet.control.onWorking((on) => stopBadge.classList.toggle('hidden', !on));
+stopBadge.addEventListener('click', () => window.pet.control.stop());
 window.pet.control.onPanic(() => {
+  stopBadge.classList.add('hidden');
   if (busy) window.pet.ai.abort(currentReq);
   say('Stopped. Computer-control approvals revoked.', 4000);
 });

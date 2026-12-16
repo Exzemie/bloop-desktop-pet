@@ -1166,11 +1166,12 @@ async function reviewAction({ request, action, model, provider }) {
 // (capture-preload.js), which is far quicker than desktopCapturer.getSources for every screenshot.
 let frameN = 0, capWin = null, capIdle = null;
 const frameWaits = new Map(), screenSources = new Map();
-ipcMain.on('screen:frame', (e, n, b64) => {
+ipcMain.on('screen:frame', (e, n, b64, info) => {
   const done = frameWaits.get(n);
   if (!done || !capWin || capWin.isDestroyed() || e.sender !== capWin.webContents) return;
   frameWaits.delete(n);
-  done(typeof b64 === 'string' && b64 ? b64 : null);
+  if (info && info.peek) done({ peek: true });
+  else done(typeof b64 === 'string' && b64 ? { b64, same: !!(info && info.same), marked: !!(info && info.marked) } : null);
 });
 async function captureWindow() {
   if (capWin && !capWin.isDestroyed()) return capWin;
@@ -1181,7 +1182,9 @@ async function captureWindow() {
   await w.loadFile(path.join(__dirname, 'capture.html'));
   return w;
 }
-async function grabFrame(displayId, w, h, settle) {
+// Resolves to { b64, same, marked } or null. mark: { x, y } in screenshot pixels, drawn as a red ring.
+// extra.tags: [{ n, x, y }] numbered tags to draw; extra.peek: only wait for the screen to settle (resolves { peek: true }).
+async function grabFrame(displayId, w, h, settle, mark, extra = {}) {
   const key = String(displayId);
   let source = screenSources.get(key);
   if (!source) {
@@ -1193,13 +1196,14 @@ async function grabFrame(displayId, w, h, settle) {
   const cw = await captureWindow();
   clearTimeout(capIdle);
   const n = ++frameN;
-  const b64 = await new Promise((res) => { frameWaits.set(n, res); cw.webContents.send('screen:grab', { n, source, w, h, settle: !!settle }); setTimeout(() => { if (frameWaits.delete(n)) res(null); }, settle ? 4500 : 2000); });
+  const shot = await new Promise((res) => { frameWaits.set(n, res); cw.webContents.send('screen:grab', { n, source, w, h, settle: !!settle, mark: mark || null, peek: !!extra.peek, tags: Array.isArray(extra.tags) ? extra.tags.slice(0, 120) : [] }); setTimeout(() => { if (frameWaits.delete(n)) res(null); }, settle ? 4500 : 2000); });
   capIdle = setTimeout(() => { if (capWin && !capWin.isDestroyed()) capWin.destroy(); }, 60000); // closing the window ends the stream
-  if (!b64) screenSources.delete(key); // the display may have changed; look it up again next time
-  return b64;
+  if (!shot) screenSources.delete(key); // the display may have changed; look it up again next time
+  return shot;
 }
 
 // Panic key and the on-screen Stop button: revoke computer-control approvals and stop whatever Bloop is doing.
+ipcMain.on('control:stop', (e) => { if (win && e.sender === win.webContents) stopEverything(); });
 function stopEverything() {
   control.panic();
   for (const c of aborts.values()) { try { c.abort(); } catch { /* ignore */ } }
@@ -1209,6 +1213,12 @@ function stopEverything() {
 const control = require('./control')({
   dialog, screen, desktopCapturer, shell, clipboard, ollamaUrl: providers.ollamaBase(), modelCaps: (m) => modelCaps(m), grabFrame,
   getWin: () => win, loadIntegrations, saveIntegrations, review: reviewAction,
+  // The Stop badge goes on the pet when it is on screen (true); otherwise control shows a bar at the top of the screen.
+  showStop: (on) => {
+    const petShown = !!(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized());
+    if (win && !win.isDestroyed()) win.webContents.send('control:working', !!on && petShown);
+    return petShown;
+  },
   pointer: require('./pointer')({ getStyle: () => { const s = loadState(); return { look: (s.settings || {}).cursorLook, speed: (s.settings || {}).pointerSpeed, color: s.accent }; }, onStop: () => stopEverything() }),
 });
 control.register(ipcMain);

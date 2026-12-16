@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('pet', {
   schedule: { list: () => ipcRenderer.invoke('schedule:list'), remove: (n) => ipcRenderer.invoke('schedule:remove', n), onRun: (cb) => ipcRenderer.on('schedule:run', (_e, prompt) => cb(prompt)) },
   obsidian: { status: () => ipcRenderer.invoke('obsidian:status'), chooseVault: () => ipcRenderer.invoke('obsidian:chooseVault'), clear: () => ipcRenderer.invoke('obsidian:clear') },
   apps: { config: () => ipcRenderer.invoke('apps:config'), setMode: (m) => ipcRenderer.invoke('apps:setMode', m), setBlocked: (l) => ipcRenderer.invoke('apps:setBlocked', l), list: () => ipcRenderer.invoke('apps:list'), add: () => ipcRenderer.invoke('apps:add'), remove: (name) => ipcRenderer.invoke('apps:remove', name) },
-  control: { get: () => ipcRenderer.invoke('control:get'), set: (patch) => ipcRenderer.invoke('control:set', patch), revoke: () => ipcRenderer.invoke('control:revoke'), onPanic: (cb) => ipcRenderer.on('control:panic', () => cb()) },
+  control: { onWorking: (cb) => ipcRenderer.on('control:working', (_e, on) => cb(on)), stop: () => ipcRenderer.send('control:stop'), get: () => ipcRenderer.invoke('control:get'), set: (patch) => ipcRenderer.invoke('control:set', patch), revoke: () => ipcRenderer.invoke('control:revoke'), onPanic: (cb) => ipcRenderer.on('control:panic', () => cb()) },
   diag: (model) => ipcRenderer.invoke('diag:run', model),
   onIdle: (cb) => ipcRenderer.on('idle:time', (_e, s) => cb(s)),
   onLanded: (cb) => ipcRenderer.on('pet:landed', () => cb()),

@@ -142,3 +142,26 @@ test('an Enter the user did not confirm waits, and moving the mouse cancels it',
   const r = await c.runTool('press_keys', { keys: 'enter' }, { task: { approved: true, denied: false, request: 'x' }, model: 'm' });
   assert.match(r.text, /Cancelled by the user during the review countdown/);
 });
+
+test('a small jiggle of the mouse (a palm on the touchpad) does not pause Bloop', async () => {
+  // keyboard is off, so the key is refused right after the pause check and nothing is ever pressed
+  const c = withCursor({ enabled: true, keyboard: 'off', autonomy: 'step' }, () => ({ x: 10, y: 12 }));
+  const t = { approved: false, denied: false, request: 'x', cursor: { x: 0, y: 0 } };
+  const r = await c.runTool('press_keys', { keys: 'a' }, { task: t, model: 'm' });
+  assert.match(r.text, /turned off keyboard control/);
+});
+
+test('element list from Windows UI Automation is parsed, and junk lines are skipped', () => {
+  const { parseElements } = createControl({ screen: {}, loadIntegrations: () => ({}), saveIntegrations: () => {}, getWin: () => null })._test;
+  const ui = parseElements('W\t0\t0\t800\t600\r\nE\tButton\tSave\t10\t20\t80\t30\nE\tEdit\t\t5\t5\t0\t10\ngarbage\nE\tHyperlink\t Docs \t1\t2\t3\t4\n');
+  assert.deepStrictEqual(ui.win, { l: 0, t: 0, r: 800, b: 600 });
+  assert.deepStrictEqual(ui.items.map((e) => [e.type, e.name]), [['Button', 'Save'], ['Hyperlink', 'Docs']]); // zero width dropped
+  assert.strictEqual(parseElements('E\tButton\tx\t1\t1\t5\t5'), null, 'no window line, no list');
+});
+
+test('click_element with a number that is not in the latest screenshot asks for a new one', async () => {
+  const { c, asked } = make({ enabled: true, mouse: 'allow', autonomy: 'step' });
+  const r = await c.runTool('click_element', { n: 3 }, {});
+  assert.match(r.text, /no element 3 in the latest screenshot/);
+  assert.strictEqual(asked(), 0);
+});

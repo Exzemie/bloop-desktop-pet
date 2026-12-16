@@ -99,7 +99,7 @@ function createPointer({ getStyle, onStop }) {
 
   function ensure() {
     if (win && !win.isDestroyed()) return ready;
-    const b = screen.getPrimaryDisplay().bounds; // control coordinates only ever target the primary display
+    const b = screen.getPrimaryDisplay().bounds; // moved to another screen by place() when Bloop works there
     win = new BrowserWindow({
       x: b.x, y: b.y, width: b.width, height: b.height,
       transparent: true, frame: false, hasShadow: false, focusable: false, skipTaskbar: true,
@@ -116,8 +116,15 @@ function createPointer({ getStyle, onStop }) {
 
   const js = (code) => (win && !win.isDestroyed() ? win.webContents.executeJavaScript(code).catch(() => {}) : Promise.resolve());
   const glide = (s) => SPEEDS[s.speed] || GLIDE_MS;
+  // The overlay covers one screen at a time: the one the point is on.
+  function place(p) {
+    const b = screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) }).bounds;
+    const cur = win.getBounds();
+    if (cur.x !== b.x || cur.y !== b.y || cur.width !== b.width || cur.height !== b.height) win.setBounds(b);
+    return b;
+  }
   const draw = (s, p, act, text) => {
-    const b = screen.getPrimaryDisplay().bounds;
+    const b = place(p);
     return js('unmark();label(' + JSON.stringify(String(text || '').slice(0, 120)) + ');look(' + JSON.stringify(art(s.look, s.color)) + ');go(' + Math.round(p.x - b.x) + ',' + Math.round(p.y - b.y) + ',' + JSON.stringify(String(act || '')) + ',' + glide(s) + ')');
   };
 
@@ -144,7 +151,7 @@ function createPointer({ getStyle, onStop }) {
       await ensure();
       clearTimeout(hideTimer);
       const b = screen.getPrimaryDisplay().bounds;
-      await draw(s, at || { x: b.x + b.width / 2, y: b.y + b.height - 140 }, '', text);
+      await draw(s, at || { x: b.x + b.width / 2, y: b.y + b.height - 140 }, '', text); // where it last was, else low on the main screen
     } catch { /* decoration only */ }
   }
   // What Bloop is doing now, in its own words. Shown at once, and on the tag for the next moves.

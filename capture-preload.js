@@ -33,7 +33,22 @@ async function settle() {
     if (still >= 3 && (changed || performance.now() - start >= 400)) return;
   }
 }
-ipcRenderer.on('screen:grab', async (_e, { n, source, w, h, settle: wait }) => {
+// Numbered tags for what can be clicked (from Windows UI Automation), at each element's top-left corner.
+function drawTags(g, tags, w, h) {
+  g.font = 'bold 11px Segoe UI, sans-serif';
+  g.textBaseline = 'top';
+  for (const t of tags) {
+    if (!Number.isFinite(t.x) || !Number.isFinite(t.y)) continue;
+    const label = String(t.n), tw = Math.ceil(g.measureText(label).width) + 5, th = 13;
+    const x = Math.max(0, Math.min(w - tw, t.x)), y = Math.max(0, Math.min(h - th, t.y));
+    g.fillStyle = '#ffd400'; g.fillRect(x, y, tw, th);
+    g.strokeStyle = '#000'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, tw - 1, th - 1);
+    g.fillStyle = '#000'; g.fillText(label, x + 2.5, y + 1);
+  }
+}
+// mark: where Bloop last clicked (screenshot pixels), drawn as a small red ring so the AI can see if it missed.
+// peek: only wait for the screen to settle; no picture.
+ipcRenderer.on('screen:grab', async (_e, { n, source, w, h, settle: wait, mark, peek, tags }) => {
   try {
     if (!live || live.source !== source || live.w !== w || live.h !== h) {
       stopLive();
@@ -49,7 +64,21 @@ ipcRenderer.on('screen:grab', async (_e, { n, source, w, h, settle: wait }) => {
       live = { source, w, h, stream, video, canvas, small };
     }
     if (wait) await settle();
-    live.canvas.getContext('2d').drawImage(live.video, 0, 0, w, h);
-    ipcRenderer.send('screen:frame', n, live.canvas.toDataURL('image/jpeg', 0.7).split(',')[1]);
+    if (peek) { ipcRenderer.send('screen:frame', n, '', { peek: true }); return; }
+    // same: nothing clear changed since the last screenshot the AI got (a click that missed, or an app still loading)
+    const sig = thumb();
+    const same = !!live.seen && changedCells(live.seen, sig) <= 2;
+    live.seen = sig;
+    const g = live.canvas.getContext('2d');
+    g.drawImage(live.video, 0, 0, w, h);
+    const marked = !!(mark && Number.isFinite(mark.x) && Number.isFinite(mark.y));
+    if (marked) {
+      g.lineWidth = 4; g.strokeStyle = '#fff';
+      g.beginPath(); g.arc(mark.x, mark.y, 9, 0, 2 * Math.PI); g.stroke();
+      g.lineWidth = 2; g.strokeStyle = '#ff1a1a';
+      g.beginPath(); g.arc(mark.x, mark.y, 9, 0, 2 * Math.PI); g.stroke();
+    }
+    if (Array.isArray(tags) && tags.length) drawTags(g, tags, w, h);
+    ipcRenderer.send('screen:frame', n, live.canvas.toDataURL('image/jpeg', 0.7).split(',')[1], { same, marked });
   } catch { stopLive(); ipcRenderer.send('screen:frame', n, null); }
 });
