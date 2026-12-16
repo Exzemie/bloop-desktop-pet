@@ -1162,10 +1162,54 @@ async function reviewAction({ request, action, model, provider }) {
   return false;
 }
 
+// Screen frames for computer control: a hidden window keeps one capture stream open while Bloop is looking
+// (capture-preload.js), which is far quicker than desktopCapturer.getSources for every screenshot.
+let frameN = 0, capWin = null, capIdle = null;
+const frameWaits = new Map(), screenSources = new Map();
+ipcMain.on('screen:frame', (e, n, b64) => {
+  const done = frameWaits.get(n);
+  if (!done || !capWin || capWin.isDestroyed() || e.sender !== capWin.webContents) return;
+  frameWaits.delete(n);
+  done(typeof b64 === 'string' && b64 ? b64 : null);
+});
+async function captureWindow() {
+  if (capWin && !capWin.isDestroyed()) return capWin;
+  const w = new BrowserWindow({ show: false, width: 64, height: 64, skipTaskbar: true,
+    webPreferences: { preload: path.join(__dirname, 'capture-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+  capWin = w;
+  w.on('closed', () => { if (capWin === w) capWin = null; });
+  await w.loadFile(path.join(__dirname, 'capture.html'));
+  return w;
+}
+async function grabFrame(displayId, w, h, settle) {
+  const key = String(displayId);
+  let source = screenSources.get(key);
+  if (!source) {
+    const all = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+    const m = all.find((s) => String(s.display_id) === key) || all[0];
+    if (!m) return null;
+    screenSources.set(key, source = m.id);
+  }
+  const cw = await captureWindow();
+  clearTimeout(capIdle);
+  const n = ++frameN;
+  const b64 = await new Promise((res) => { frameWaits.set(n, res); cw.webContents.send('screen:grab', { n, source, w, h, settle: !!settle }); setTimeout(() => { if (frameWaits.delete(n)) res(null); }, settle ? 4500 : 2000); });
+  capIdle = setTimeout(() => { if (capWin && !capWin.isDestroyed()) capWin.destroy(); }, 60000); // closing the window ends the stream
+  if (!b64) screenSources.delete(key); // the display may have changed; look it up again next time
+  return b64;
+}
+
+// Panic key and the on-screen Stop button: revoke computer-control approvals and stop whatever Bloop is doing.
+function stopEverything() {
+  control.panic();
+  for (const c of aborts.values()) { try { c.abort(); } catch { /* ignore */ } }
+  if (win && !win.isDestroyed()) win.webContents.send('control:panic');
+}
+
 const control = require('./control')({
-  dialog, screen, desktopCapturer, shell, clipboard, ollamaUrl: providers.ollamaBase(), modelCaps: (m) => modelCaps(m),
+  dialog, screen, desktopCapturer, shell, clipboard, ollamaUrl: providers.ollamaBase(), modelCaps: (m) => modelCaps(m), grabFrame,
   getWin: () => win, loadIntegrations, saveIntegrations, review: reviewAction,
-  pointer: require('./pointer')({ getStyle: () => { const s = loadState(); return { look: (s.settings || {}).cursorLook, color: s.accent }; } }),
+  pointer: require('./pointer')({ getStyle: () => { const s = loadState(); return { look: (s.settings || {}).cursorLook, speed: (s.settings || {}).pointerSpeed, color: s.accent }; }, onStop: () => stopEverything() }),
 });
 control.register(ipcMain);
 ipcMain.handle('diag:run', async (_e, model) => {
@@ -1255,6 +1299,8 @@ const agent = require('./agent')({ providers, control, tools: AI_TOOLS, aborts, 
   runBloopTool: (name, args, ctx) => withToolCtx(ctx, () => runBloopTool(name, args)),
   runMcpTool: (name, args, ctx) => withToolCtx(ctx, () => runMcpTool(name, args)) });
 ipcMain.handle('ai:chat', (e, req) => agent.chat(e.sender, req));
+// A message typed while Bloop is still working on a request is added to that request (true), or refused (false).
+ipcMain.handle('ai:steer', (_e, id, text) => agent.steer(id, String(text || '').slice(0, 2000)));
 
 // Download a model from inside the app (same as `ollama pull <name>`), with progress.
 ipcMain.handle('ai:pull', async (e, { name }) => {
@@ -1329,13 +1375,8 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Shift+P', () => {
     if (win) win.webContents.send('menu:action', 'chat');
   });
-  // Panic button: revoke computer-control approvals and stop whatever Bloop is doing.
   globalShortcut.register('CommandOrControl+Shift+B', bringToFront);
-  globalShortcut.register('CommandOrControl+Shift+K', () => {
-    control.panic();
-    for (const c of aborts.values()) { try { c.abort(); } catch { /* ignore */ } }
-    if (win && !win.isDestroyed()) win.webContents.send('control:panic');
-  });
+  globalShortcut.register('CommandOrControl+Shift+K', stopEverything); // panic key
   // Idle detection (no key logging): lets Bloop nap when you're away and greet you on return.
   setInterval(() => {
     if (win && !win.isDestroyed()) win.webContents.send('idle:time', powerMonitor.getSystemIdleTime());

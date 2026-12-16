@@ -116,3 +116,29 @@ test('max steps per task defaults to 40 and is kept between 10 and 200', () => {
   assert.strictEqual(make({ enabled: true, maxSteps: 1 }).c.getPolicy().maxSteps, 10);
   assert.strictEqual(make({ enabled: true, maxSteps: '99' }).c.getPolicy().maxSteps, 40);
 });
+
+// A screen whose cursor the test moves: pos.x/pos.y, or a function of how many times it was read.
+function withCursor(policy, cursor) {
+  const cfg = { control: policy };
+  return createControl({
+    dialog: { showMessageBox: async () => ({ response: 0 }) },
+    screen: { getPrimaryDisplay: () => ({ size: { width: 1920, height: 1080 }, bounds: { x: 0, y: 0 }, scaleFactor: 1 }), dipToScreenPoint: (p) => p, getCursorScreenPoint: cursor },
+    clipboard: { readText: () => '' }, getWin: () => null,
+    loadIntegrations: () => cfg, saveIntegrations: () => {},
+  });
+}
+
+test('the user moving the mouse pauses Bloop before its next action, and nothing is sent', async () => {
+  const c = withCursor({ enabled: true, keyboard: 'allow', autonomy: 'step' }, () => ({ x: 300, y: 300 }));
+  const t = { approved: false, denied: false, request: 'x', cursor: { x: 0, y: 0 } };
+  const r = await c.runTool('press_keys', { keys: 'a' }, { task: t, model: 'm' });
+  assert.match(r.text, /^Paused: the user moved the mouse/);
+  assert.strictEqual(t.denied, false);
+});
+
+test('an Enter the user did not confirm waits, and moving the mouse cancels it', async () => {
+  let reads = 0;
+  const c = withCursor({ enabled: true, keyboard: 'once', autonomy: 'task', submit: 'task' }, () => (++reads > 3 ? { x: 50, y: 50 } : { x: 0, y: 0 }));
+  const r = await c.runTool('press_keys', { keys: 'enter' }, { task: { approved: true, denied: false, request: 'x' }, model: 'm' });
+  assert.match(r.text, /Cancelled by the user during the review countdown/);
+});

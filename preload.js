@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('pet', {
     status: () => ipcRenderer.invoke('ai:status'),
     chat: (req) => ipcRenderer.invoke('ai:chat', req),
     abort: (id) => ipcRenderer.send('ai:abort', id),
+    steer: (id, text) => ipcRenderer.invoke('ai:steer', id, text),
     pull: (req) => ipcRenderer.invoke('ai:pull', req),
     config: () => ipcRenderer.invoke('ai:config:get'),
     setConfig: (patch) => ipcRenderer.invoke('ai:config:set', patch),

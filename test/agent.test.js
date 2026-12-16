@@ -24,7 +24,9 @@ function setup(script, { cloud = true, toolDelay = 0, mcp, runTool, policy = { e
       yield* step(req);
     },
   };
-  const control = { isControlTool: (n) => n.startsWith('mouse_') || ['screen_capture', 'press_keys'].includes(n), getPolicy: () => policy, runTool: runTool || (async (n) => ({ text: n + ' ok' })) };
+  const said = []; // narration and Stop button calls
+  const control = { isControlTool: (n) => n.startsWith('mouse_') || ['screen_capture', 'press_keys'].includes(n), getPolicy: () => policy, runTool: runTool || (async (n) => ({ text: n + ' ok' })),
+    narrate: (t) => said.push('say:' + t), busy: (on) => said.push('busy:' + on) };
   const agent = createAgent({
     providers, control, tools: TOOLS,
     runBloopTool: async (name, args) => { ran.push([name, args]); await new Promise((r) => setTimeout(r, toolDelay)); return name + ' result'; },
@@ -35,7 +37,7 @@ function setup(script, { cloud = true, toolDelay = 0, mcp, runTool, policy = { e
   let out = '';
   const sender = { isDestroyed: () => false, send: (ch, p) => { if (ch === 'ai:token') out += p.token; } };
   const chat = (messages, extra = {}) => agent.chat(sender, { id: Math.random(), model: 'm', messages, ...extra });
-  return { chat, seen, ran, out: () => out, agent };
+  return { chat, seen, ran, out: () => out, agent, said };
 }
 const convo = (text) => [{ role: 'system', content: 'You are Bloop.' }, { role: 'user', content: text }];
 
@@ -171,4 +173,42 @@ test('a short follow-up gives the safety check the requests before it; a full re
   t = setup([call('mouse_click', { x: 1, y: 1 }), say('Done.')], { runTool });
   await t.chat(history('Complete the wordle, it\'s on my screen', 'Now open my downloads folder and sort the files by date, newest first please'));
   assert.equal(seen.pop(), 'Now open my downloads folder and sort the files by date, newest first please');
+});
+
+test('live view: after the model has looked once, each action gets a fresh screenshot without asking', async () => {
+  const t = setup([call('mouse_click', { x: 1, y: 1 }), call('screen_capture'), call('mouse_click', { x: 5, y: 5 }), say('Done.')], { runTool: screens('a', 'b'), cloud: false });
+  await t.chat(convo('click the button'));
+  const shots = (i) => t.seen[i].messages.filter((m) => m.images);
+  assert.equal(shots(1).length, 0, 'no automatic look before the model has looked itself');
+  assert.match(shots(3)[0].content, /taken automatically/);
+  assert.deepEqual(shots(3)[0].images, ['b']);
+});
+
+test('live view: typing and simple keys get no automatic screenshot, Enter does', async () => {
+  const t = setup([call('screen_capture'), call('press_keys', { keys: 'backspace' }), call('press_keys', { keys: 'enter' }), say('Done.')], { runTool: screens('a', 'b'), cloud: false });
+  await t.chat(convo('delete a letter and submit'));
+  const shots = (i) => t.seen[i].messages.filter((m) => m.images);
+  assert.deepEqual(shots(2)[0].images, ['a'], 'after backspace the model still has only its own look');
+  assert.match(shots(3)[0].content, /taken automatically/);
+});
+
+// Steering: a message typed while Bloop works joins the running request.
+test('steering: a message sent during a task reaches the next round, and the safety check sees it', async () => {
+  let t, seenTask;
+  const step1 = () => { assert.equal(t.agent.steer(7, 'use the blue one'), true); return [{ message: { content: 'Clicking the button. Then I check.', tool_calls: [{ function: { name: 'mouse_click', arguments: { x: 1, y: 1 } } }] } }, { done: true }]; };
+  t = setup([step1, say('Done.')], { cloud: false, runTool: async (n, a, ctx) => { seenTask = ctx.task; return { text: n + ' ok' }; } });
+  await t.chat(convo('click the button'), { id: 7 });
+  assert.ok(t.seen[1].messages.some((m) => m.role === 'user' && /use the blue one/.test(m.content)));
+  assert.match(seenTask.request, /Then the user added: "use the blue one"/);
+  assert.deepEqual(t.said, ['say:Clicking the button.', 'busy:true', 'busy:false']);
+  assert.equal(t.agent.steer(7, 'too late'), false, 'a finished request takes no more messages');
+});
+test('steering: a message sent while the final answer is written keeps the request going', async () => {
+  let t;
+  const step1 = () => { t.agent.steer(8, 'and make it blue'); return [{ message: { content: 'All done.' } }, { done: true }]; };
+  t = setup([step1, say('Made it blue too.')], { cloud: false });
+  await t.chat(convo('paint it'), { id: 8 });
+  assert.match(t.out(), /All done\.\n\nMade it blue too\./);
+  assert.ok(t.seen[1].messages.some((m) => /and make it blue/.test(m.content)));
+  assert.deepEqual(t.said, [], 'no computer control, so no Stop button');
 });
