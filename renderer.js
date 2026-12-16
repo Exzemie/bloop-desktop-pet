@@ -668,14 +668,26 @@ sendBtn.addEventListener('click', (e) => {
   if (busy) { e.preventDefault(); window.pet.ai.abort(currentReq); }
 });
 
+// The chat request now running and its user message: a message sent meanwhile joins that request (steering).
+let steerReq = 0, steerTurn = null;
 async function sendToAI(userText) {
-  if (busy) { addMsg('sys', 'One sec, still thinking about the last one…'); return; }
+  if (busy) {
+    if (steerReq && await window.pet.ai.steer(steerReq, userText).catch(() => false)) {
+      if (steerTurn) steerTurn.content += '\n\n(added while Bloop was working) ' + userText; // so the chat history has it too
+      addMsg('sys', 'Got it. Adding that to what I am doing.');
+      return;
+    }
+    addMsg('sys', 'One sec, still thinking about the last one…');
+    return;
+  }
   const st = await refreshStatus();
   if (!st.ready) { addMsg('pet', noBrainMessage(st)); return; }
 
   busy = true;
   setBusyUI(true);
-  history.push({ role: 'user', content: userText });
+  const turn = { role: 'user', content: userText };
+  history.push(turn);
+  steerTurn = turn;
   // Trim in big steps, not one message per turn, so the start of the chat stays identical for several turns and
   // the provider can reuse it from cache. Keeps an odd count so the chat still starts with a user message.
   let dropped = [];
@@ -722,6 +734,7 @@ async function sendToAI(userText) {
   if (appState.settings.aiRouteChat && helperFor() && !wantsFullPrompt(userText)) ctx.model = helperFor();
   const { id, done } = aiRequest(reqMsgs, onTok, onThink, ctx);
   currentReq = id;
+  steerReq = id;
   const slowHint = setTimeout(() => { if (!acc && !thinkAcc && busy) { el.classList.remove('typing'); el.textContent = aiStatus.cloud ? `…waiting for ${aiStatus.short}. Press ■ to stop.` : '…still waking up my brain (the first reply can take a minute on slower PCs). Press ■ to stop.'; } }, 10000);
   let res = await done;
   // Settings > AI > "If the cloud AI fails, answer with Ollama"
@@ -732,9 +745,11 @@ async function sendToAI(userText) {
     msgs.insertBefore(why, el);
     const again = aiRequest(reqMsgs, onTok, onThink, { ...ctx, provider: 'ollama', model: local });
     currentReq = again.id;
+    steerReq = again.id;
     res = await again.done;
   }
   clearTimeout(slowHint);
+  steerReq = 0; steerTurn = null;
 
   busy = false;
   setBusyUI(false);
@@ -744,7 +759,7 @@ async function sendToAI(userText) {
   if (acc.trim()) {
     window.MD.render(el, acc.trim());
     history.push({ role: 'assistant', content: acc.trim() });
-    if (appState.settings.aiSaveChats !== false) window.pet.memory.logChat(userText, acc.trim()).catch(() => {});
+    if (appState.settings.aiSaveChats !== false) window.pet.memory.logChat(turn.content, acc.trim()).catch(() => {});
     // the reply broke off part-way (Ollama crashed, ran out of memory, stalled): say so instead of going quiet
     if (!res.ok && !res.aborted) addMsg('sys', 'Reply cut off: ' + String(res.error || 'unknown error').slice(0, 160) + '  ·  /retry');
   } else {
@@ -2301,7 +2316,9 @@ async function renderSettings() {
       select('Risky actions', [['always', 'Ask every time'], ['off', 'Block them']], () => cp.danger, (v) => { cp.danger = v; setCP({ danger: v }); });
       note('Risky = delete and close shortcuts, Win/Cmd shortcuts, sleep, opening programs, and shell commands. These always ask, even during a task.');
       select('Bloop\'s cursor', CURSOR_LOOKS, () => appState.settings.cursorLook || 'arrow', (v) => { appState.settings.cursorLook = v; });
-      note('The cursor Bloop shows on screen when it clicks, scrolls or drags. It uses your accent colour.');
+      select('Screenshot size', [['1024', 'Normal (1024 px wide)'], ['768', 'Smaller (768 px): faster for local models, less detail']], () => String(cp.shotWidth || 1024), (v) => { cp.shotWidth = Number(v); setCP({ shotWidth: Number(v) }); });
+      select('Pointer speed', [['slow', 'Slow (easy to follow)'], ['normal', 'Normal'], ['fast', 'Fast']], () => appState.settings.pointerSpeed || 'normal', (v) => { appState.settings.pointerSpeed = v; });
+      note('The cursor Bloop shows on screen when it clicks, scrolls or drags. It uses your accent colour, shows what Bloop is doing, and glides at this speed. While Bloop works, a Stop button sits at the top of the screen, and anything you type in the chat is added to the task.');
       btn('Revoke session approvals', async (b) => { await window.pet.control.revoke(); b.textContent = 'Revoked'; });
     }
     note('Panic key: Ctrl+Shift+K stops Bloop and revokes approvals. Seeing the screen needs a vision model (e.g. /pull qwen2.5vl). On Linux, mouse and keyboard need xdotool (X11).');
@@ -3066,7 +3083,13 @@ window.pet.schedule.onRun(async (prompt) => {
     }
   } finally { runningScheduled = false; }
 });
+// While Bloop works on the computer, a Stop badge sits on the pet (main.js falls back to a bar at the top of the
+// screen when the pet is hidden).
+const stopBadge = $('stop-badge');
+window.pet.control.onWorking((on) => stopBadge.classList.toggle('hidden', !on));
+stopBadge.addEventListener('click', () => window.pet.control.stop());
 window.pet.control.onPanic(() => {
+  stopBadge.classList.add('hidden');
   if (busy) window.pet.ai.abort(currentReq);
   say('Stopped. Computer-control approvals revoked.', 4000);
 });

@@ -1,6 +1,20 @@
 # Changelog
 
 ## Unreleased
+- Live view for computer control: once the AI has looked at the screen, Bloop attaches a fresh screenshot after every click, scroll, Enter or shortcut (not after plain typing), so the AI no longer has to ask for one.
+- Screenshots come from a screen stream kept open in a hidden window while Bloop works (about 15 ms each instead of about 200 ms), and wait until the screen has finished reacting to the last action (0.4 to 1.5 s) instead of a fixed pause.
+- Your mouse comes first: if you move it while Bloop works, Bloop waits until you stop, then looks again before acting.
+- An Enter that you did not confirm yourself now counts down for 3 seconds on Bloop's pointer; moving the mouse or Ctrl+Shift+K cancels it.
+- Bloop's pointer shows what Bloop is doing, can circle and label a spot on screen, and has a speed setting (Settings > Computer control > Pointer speed).
+- A Stop button sits at the top of the screen while Bloop works on the computer.
+- Messages you type while Bloop is working are added to the task in progress instead of waiting.
+- Clicks, key presses and typing run through a PowerShell kept open during a task: a click takes about 0.15 s instead of about 1 s.
+- The screenshot after a click shows a red ring where the click landed, and the AI is told when the screen did not change.
+- On Windows, each screenshot lists what can be clicked in the window in front (buttons, fields, links, menus, tabs), with matching yellow numbered tags drawn on it; the AI clicks one with the new click_element tool. Models that cannot see images get the list alone. With "Let cloud AI see screenshots" off, the list is withheld too.
+- Several screens: Bloop works on the screen with the window in front (or your mouse), and its pointer follows.
+- The Stop button now sits on the pet while it is on screen (a bar at the top of the screen when it is hidden).
+- Settings > Computer control > Screenshot size: 768 px for faster local models.
+- "You have the mouse" now needs a deliberate move, not a palm brushing the touchpad.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.
