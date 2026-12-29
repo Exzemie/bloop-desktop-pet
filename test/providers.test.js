@@ -257,3 +257,37 @@ test('reasoning Off: "none" for OpenAI-style APIs, low for gpt-oss, thinking swi
     assert.equal(cf.reasoning_effort, undefined);
   } finally { srv.close(); }
 });
+
+test('usage: a running total repeated in every chunk is counted once, also when the reply is cut off; Cloudflare gets a session label', async () => {
+  const http = require('node:http');
+  const labels = [];
+  const srv = http.createServer((req, res) => {
+    labels.push(req.headers['x-session-affinity']);
+    req.resume();
+    res.setHeader('Content-Type', 'text/event-stream');
+    for (let i = 1; i <= 4; i++) res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'x' } }], usage: { prompt_tokens: 1000, completion_tokens: i, prompt_tokens_details: { cached_tokens: 600 } } }) + '\n\n');
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const at = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    const { P } = makeProviders();
+    P.setConfig({ provider: 'custom', base: { custom: at + '/v1' } });
+    const conv = [{ role: 'user', content: 'hi' }];
+    await collect(P.stream({ model: 'm', messages: conv }));
+    let u = P.usageToday().by.custom;
+    assert.deepEqual([u.req, u.in, u.out, u.cached], [1, 1000, 4, 600]);
+    for await (const o of P.stream({ model: 'm', messages: conv })) if (o.message) break;
+    u = P.usageToday().by.custom;
+    assert.deepEqual([u.req, u.in], [2, 2000]);
+    assert.equal(labels.filter(Boolean).length, 0, 'only Cloudflare gets the label');
+    P.setConfig({ provider: 'cloudflare', base: { cloudflare: at + '/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1' } });
+    await P.setKey('cloudflare', 'cfut_test');
+    labels.length = 0;
+    await collect(P.stream({ model: '@cf/x/y', messages: conv }));
+    await collect(P.stream({ model: '@cf/x/y', messages: conv }));
+    const own = labels.slice(-2);
+    assert.match(own[0], /^[0-9a-f-]{36}$/);
+    assert.equal(own[0], own[1]);
+  } finally { srv.close(); }
+});

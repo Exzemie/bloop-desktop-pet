@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Fewer tokens per request: follow-ups get the kinds of tools just used instead of all of them, "on screen" counts as a computer task, and screenshots and skills leave one line in the chat instead of a long note.
+- Token counts in /usage are no longer too high with servers that repeat a running total in every chunk of a reply.
+- Cloudflare: requests carry a random session label, so they can reuse the cached start of the chat more often.
 - Less overthinking in computer tasks: thinking has a limit per step (set by Reasoning effort; High has none). Past it, Bloop keeps the model's notes and tells it to act. Clicking the plain page no longer says a field is ready.
 - Fixed background typing when the text ends with Enter (a Wordle guess, for example): the letters now arrive as key presses too, and text with several lines keeps its order.
 - Clicks land where the AI means with Gemma, Gemini and Qwen 3: these models answer on a 0-1000 grid, which Bloop used to read as pixels.

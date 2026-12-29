@@ -88,7 +88,7 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
     { name: 'computer', re: /\b(screen|screenshot|click|mouse|cursor|type|typing|press|key|keys|keyboard|shortcut|scroll|volume|mute|sound|brightness|lock|sleep|clipboard|folder|file|files|path|command|terminal|shell|window|windows|desktop|see|look|drag|switch|wait)\b/i, match: (n) => control.isControlTool(n) },
   ];
   // Goals that usually need the computer even when they name no specific tool ("play my workout playlist").
-  const AGENTIC = /\b(play|watch|listen to|find me|order|buy|book|send|email|post|fill (in|out)|download|install|uninstall|set up|turn (on|off)|enable|disable|close|switch to|navigate|schedule|organi[sz]e|clean up|upload|log ?in|sign in|pause|resume|skip|mute|unmute|increase|decrease|raise|lower|turn up|turn down|take a|screenshot|pull up|bring up|go to|on my (computer|pc|laptop|screen)|for me)\b/i;
+  const AGENTIC = /\b(play|watch|listen to|find me|order|buy|book|send|email|post|fill (in|out)|download|install|uninstall|set up|turn (on|off)|enable|disable|close|switch to|navigate|schedule|organi[sz]e|clean up|upload|log ?in|sign in|pause|resume|skip|mute|unmute|increase|decrease|raise|lower|turn up|turn down|take a|screenshot|pull up|bring up|go to|on (my |the |this )?(computer|pc|laptop|screen)|for me)\b/i;
   const DESK_TOOLS = new Set(['launch_app', 'search_web', 'open_website']);
   const BROWSE = /\b(bloop browser|browse|(read|summari[sz]e|look through) (me |through )?(the|this|that|a|an)? ?(web ?)?(page|site|website|article)|fill|form)\b/i;
   const REMEMBERISH = /\b(remember|forget|memory|memories|prefer|preference|favou?rite|call me|my name|i('m| am)|i (like|love|hate|use|work|live)|from now on|always|never|skill|skills|last time|like before|we (talked|discussed|decided|said)|earlier|yesterday|last week|remind me what)\b/i;
@@ -106,7 +106,11 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
     // sent again with each step, so the ones it will not use cost more than the screenshots do.
     if (taskMode && AGENTIC.test(t)) return [...AI_TOOLS.filter(({ function: { name: n } }) => control.isControlTool(n) || DESK_TOOLS.has(n)
       || (MEMORY_TOOLS.has(n) && (cloud || REMEMBERISH.test(t))) || (n.startsWith('browser_') ? BROWSE.test(t) : TOOL_GROUPS.some((g) => g.re.test(t) && g.match(n)))), MORE_TOOLS];
-    if (hadToolsRecently) return AI_TOOLS;
+    if (hadToolsRecently) { // a follow-up ("again", "now the next one"): the kinds of tools just used, or named now
+      const groups = hadToolsRecently === true ? [] : TOOL_GROUPS.filter((g) => g.re.test(t) || [...hadToolsRecently].some((n) => g.match(n)));
+      if (!groups.length) return AI_TOOLS;
+      return [...AI_TOOLS.filter(({ function: { name: n } }) => MEMORY_TOOLS.has(n) || DESK_TOOLS.has(n) || groups.some((g) => g.match(n))), MORE_TOOLS];
+    }
     const picked = new Set();
     for (const g of TOOL_GROUPS) if (g.re.test(t)) AI_TOOLS.forEach((x) => { if (g.match(x.function.name)) picked.add(x); });
     if (!picked.size && ACTION_REQUEST.test(t)) return AI_TOOLS;
@@ -166,10 +170,11 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
       const caps = await providers.caps(model, pid);
       const wantsAction = ACTION_REQUEST.test(String(latestUserRequest || ''));
       const recentTools = Array.isArray(messages) && messages.slice(-4).some((m) => m && m.role === 'assistant' && /\[Bloop \//.test(String(m.content || '')));
+      const recentNames = recentTools && new Set(messages.slice(-4).flatMap((m) => (m && m.role === 'assistant' ? [...String(m.content || '').matchAll(/\[Bloop \/ ([\w-]+)/g)].map((x) => x[1]) : [])));
       const pol = control.getPolicy();
       const taskMode = pol.enabled && pol.autonomy === 'task';
       const maxRounds = taskMode ? pol.maxSteps || 40 : MAX_ROUNDS; // task mode: the user's "Max steps per task" setting
-      let toolSet = noTools ? [] : selectTools(latestUserRequest, recentTools, taskMode, cloud).filter((t) => withMemory || !MEMORY_TOOLS.has(t.function.name));
+      let toolSet = noTools ? [] : selectTools(latestUserRequest, recentNames, taskMode, cloud).filter((t) => withMemory || !MEMORY_TOOLS.has(t.function.name));
       const useTools = caps.tools && toolSet.length > 0;
       // A short follow-up ("again", "another one") means nothing on its own, so the safety check also gets the requests before it.
       const asked = Array.isArray(messages) ? messages.filter((m) => m && m.role === 'user' && typeof m.content === 'string').map((m) => m.content.trim().slice(0, 300)) : [];
@@ -322,7 +327,7 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
             if (toolName === 'skill') skillTouched = true;
             const toolMsg = { role: 'tool', tool_name: toolName, content: String(result).slice(0, 6000) }; // 80 listed elements can pass 4000
             conversation.push(toolMsg);
-            if (toolName === 'screen_capture' && /\n\d+ \S/.test(toolMsg.content)) { forgetLooks(); shotMsg = toolMsg; looks.push(toolMsg); }
+            if (toolName === 'screen_capture' && (screenshot || /\n\d+ \S/.test(toolMsg.content))) { forgetLooks(); shotMsg = toolMsg; looks.push(toolMsg); }
             if (OPENERS.has(toolName) && !/^(Error|Action failed|Cancelled)/.test(String(result))) opened = true;
             if (toolName === 'screen_capture' && screenshot) liveView = true;
             else if (control.isControlTool(toolName) && !LOOK_TOOLS.has(toolName) && !smallStep(toolName, args) && !/^(Error|Action failed|Cancelled|Skipped)/.test(String(result))) acted = true;
@@ -334,7 +339,8 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
               recentCalls.push(/^(Error|Action failed)/.test(String(result)) ? key + '!' + result : looked ? key + '@' + screen : key + '#' + recentCalls.length);
               looked = false;
             }
-            sendToken('↳ ' + String(result).slice(0, 500) + '\n');
+            // This stays in the chat and is sent again with every later message, so looks and skills show one line.
+            sendToken('↳ ' + (toolName === 'screen_capture' || toolName === 'skill' ? String(result).split('\n')[0].slice(0, 120) : String(result).slice(0, 500)) + '\n');
           }
           let auto = ''; // the automatic screenshot's notes (where the last click landed, whether anything changed)
           if (!screenshot && (acted || opened) && liveView && !task.denied && !ctrl.signal.aborted) {

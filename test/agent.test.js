@@ -319,3 +319,18 @@ test('computer task: long thinking is cut off for that step, with its notes kept
   assert.equal(q.out(), '42');
   assert.equal(q.seen.length, 1);
 });
+
+test('"on screen" is a computer task, and a follow-up gets the kinds of tools just used instead of all of them', async () => {
+  const { agent } = setup([]);
+  const names = (text, recent) => agent.selectTools(text, recent, true, true).map((t) => t.function.name);
+  for (const got of [names('do the wordle on screen', true), names('try again', new Set(['mouse_click', 'screen_capture']))]) {
+    assert.ok(got.includes('mouse_click') && got.includes('memory') && got.includes('more_tools'));
+    assert.ok(!got.includes('create_note') && !got.includes('schedule_task'));
+  }
+  assert.ok(names('now add milk to it', new Set(['create_note'])).includes('create_note'));
+
+  // a look shows one line in the chat, because the chat is sent again with every later message
+  const t = setup([call('screen_capture'), say('Done.')], { cloud: false, runTool: async () => ({ text: 'Screenshot attached.\nLong notes about the window', image: 'IMG' }), policy: { enabled: true, autonomy: 'task' } });
+  await t.chat(convo('do the wordle on screen'));
+  assert.ok(t.out().includes('↳ Screenshot attached.') && !t.out().includes('Long notes'));
+});

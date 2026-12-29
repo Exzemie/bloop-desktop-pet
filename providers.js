@@ -77,6 +77,7 @@ class ProviderError extends Error {
 
 module.exports = function createProviders({ app, safeStorage, writeJsonAtomic }) {
   const cfgPath = () => path.join(app.getPath('userData'), 'ai-config.json');
+  const SESSION = require('crypto').randomUUID();
   const DEFAULTS = { provider: 'ollama', keys: {}, base: {}, temperature: 0.4, maxTokens: 0, ctx: 8192, effort: '', cloudVision: false, dailyLimit: 0, usage: null };
   let cfg = null;
   function load() {
@@ -495,7 +496,9 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
       try {
         res = await fetch(baseOf(p) + '/chat/completions', {
           method: 'POST', signal,
-          headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(p.headers || {}) },
+          headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(p.headers || {}),
+            // keeps a chat on the Cloudflare server that already holds its start in cache; a random id, new at each start
+            ...(p.id === 'cloudflare' ? { 'x-session-affinity': SESSION } : {}) },
           body: JSON.stringify(b),
         });
       } catch (e) { if (signal && signal.aborted) throw e; throw netError(p, e); }
@@ -512,7 +515,8 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
       }
       record(p.id, 0, 0, 1);
       const calls = [];
-      let sawText = false;
+      let sawText = false, usage = null;
+      try {
       for await (const line of sseLines(res, signal)) {
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
@@ -520,7 +524,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
         let j;
         try { j = JSON.parse(data); } catch { continue; }
         if (j.error) throw new ProviderError(friendly(p, j.error.code || 0, j.error.message || JSON.stringify(j.error)));
-        if (j.usage) record(p.id, j.usage.prompt_tokens || 0, j.usage.completion_tokens || 0, 0, (j.usage.prompt_tokens_details || {}).cached_tokens || 0);
+        if (j.usage) usage = j.usage; // some servers send a running total in every chunk: only the last one counts
         const ch = j.choices && j.choices[0];
         const d = ch && ch.delta;
         if (!d) continue;
@@ -535,6 +539,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
           if (tc.function && tc.function.arguments) slot.args += typeof tc.function.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function.arguments);
         }
       }
+      } finally { if (usage) record(p.id, usage.prompt_tokens || 0, usage.completion_tokens || 0, 0, (usage.prompt_tokens_details || {}).cached_tokens || 0); }
       const done = calls.filter((x) => x && x.name);
       if (done.length) {
         yield { message: { content: '', tool_calls: done.map((x) => {
