@@ -9,7 +9,7 @@ const TOOLS = ['search_web', 'open_website', 'create_note', 'get_local_time', 'm
 const say = (text) => () => [{ message: { content: text } }, { done: true }];
 const call = (name, args = {}) => () => [{ message: { content: '', tool_calls: [{ function: { name, arguments: args } }] } }, { done: true }];
 
-function setup(script, { cloud = true, toolDelay = 0, mcp, runTool, policy = { enabled: false } } = {}) {
+function setup(script, { cloud = true, toolDelay = 0, mcp, runTool, policy = { enabled: false }, controlExtra = {} } = {}) {
   const seen = []; // what the AI was sent each round
   const ran = []; // tools that ran: [name, args, extra]
   class ProviderError extends Error {}
@@ -26,7 +26,7 @@ function setup(script, { cloud = true, toolDelay = 0, mcp, runTool, policy = { e
   };
   const said = []; // narration and Stop button calls
   const control = { isControlTool: (n) => n.startsWith('mouse_') || ['screen_capture', 'press_keys'].includes(n), getPolicy: () => policy, runTool: runTool || (async (n) => ({ text: n + ' ok' })),
-    narrate: (t) => said.push('say:' + t), busy: (on) => said.push('busy:' + on) };
+    narrate: (t) => said.push('say:' + t), busy: (on) => said.push('busy:' + on), ...controlExtra };
   const agent = createAgent({
     providers, control, tools: TOOLS,
     runBloopTool: async (name, args) => { ran.push([name, args]); await new Promise((r) => setTimeout(r, toolDelay)); return name + ' result'; },
@@ -228,4 +228,94 @@ test('cloud screenshots off: the list of what can be clicked is withheld too, si
   const toolMsg = t.seen[1].messages.find((m) => m.role === 'tool');
   assert.match(toolMsg.content, /Screenshot NOT sent/);
   assert.doesNotMatch(JSON.stringify(t.seen[1].messages), /Pay Alice/);
+});
+
+test('instant commands run with no model call; anything else still goes to the model', async () => {
+  const instant = require('../instant.js');
+  const hits = [];
+  const controlExtra = { instantMatch: (x) => instant.match(x, { platform: 'win32' }), runInstant: async (h) => { hits.push(h); return h.label + '.'; } };
+  const t = setup([say('Sure.')], { policy: { enabled: true }, controlExtra });
+  const res = await t.chat(convo('please scroll down'));
+  assert.equal(res.ok, true);
+  assert.equal(t.seen.length, 0, 'the model was never called');
+  assert.equal(hits[0].tool, 'mouse_scroll');
+  assert.equal(t.out(), 'Scrolled down.');
+  assert.deepEqual(t.said, ['busy:true', 'busy:false']);
+  await t.chat(convo('scroll down and click Save'));
+  assert.equal(t.seen.length, 1, 'a task goes to the model');
+  const off = setup([say('ok')], { policy: { enabled: false }, controlExtra });
+  await off.chat(convo('scroll down'));
+  assert.equal(off.seen.length, 1, 'with computer control off nothing runs instantly');
+});
+
+test('a model thinking in circles is stopped and asked again with thinking off; a looping reply is cut off', async () => {
+  const flags = [];
+  const circle = async function* (req) {
+    flags.push(req.noReasoning);
+    for (let i = 0; i < 40; i++) yield { message: { thinking: 'Wait, let me count the letters in the word again carefully. ' } };
+    yield { message: { content: 'never reached' }, done: true };
+  };
+  const answer = async function* (req) { flags.push(req.noReasoning); yield { message: { content: 'The answer is 3.' }, done: true }; };
+  const t = setup([circle, answer]);
+  const res = await t.chat(convo('how many r in strawberry'));
+  assert.equal(res.ok, true);
+  assert.equal(t.out(), 'The answer is 3.');
+  assert.deepEqual(flags, [false, true], 'the retry asks for no thinking');
+
+  const parrot = async function* () { for (let i = 0; i < 40; i++) yield { message: { content: 'I will click the button now. ' } }; yield { done: true }; };
+  const t2 = setup([parrot]);
+  await t2.chat(convo('click it'));
+  assert.match(t2.out(), /kept repeating itself, so I stopped it/);
+  assert.ok(t2.out().length < 1200, 'stopped early instead of running on');
+});
+
+test('only the newest look at the screen is sent again, list included, and an unchanged screen adds just a note', async () => {
+  let n = 0;
+  const runTool = async (name) => {
+    if (name !== 'screen_capture') return { text: 'Clicked.' };
+    n++;
+    return n === 3 ? { text: 'Nothing on the screen changed.', same: true } : { text: 'Screenshot attached.\nWhat can be clicked:\n1 button "Look' + n + '"', image: 'IMG' + n, elements: 'x' };
+  };
+  const t = setup([call('screen_capture'), call('mouse_click', { x: 1, y: 1 }), call('mouse_click', { x: 2, y: 2 }), say('Done.')], { cloud: false, runTool, policy: { enabled: true, autonomy: 'task' } });
+  const res = await t.chat(convo('click the button for me'));
+  assert.equal(res.ok, true);
+  assert.equal(t.seen.length, 4);
+  const sent = t.seen.map((r) => JSON.stringify(r.messages));
+  assert.ok(sent[1].includes('IMG1') && sent[1].includes('Look1'));
+  assert.ok(sent[2].includes('IMG2') && sent[2].includes('Look2') && !sent[2].includes('IMG1') && !sent[2].includes('Look1'), 'the older look is gone, picture and list');
+  assert.ok(sent[3].includes('IMG2') && sent[3].includes('Look2') && sent[3].includes('Nothing on the screen changed'), 'unchanged: the last picture stays, with a note');
+});
+
+test('a computer task gets the control tools, not every tool; the rest load with more_tools', () => {
+  const { agent } = setup([]);
+  const names = agent.selectTools('play my workout playlist', true, true, true).map((t) => t.function.name);
+  assert.ok(['mouse_click', 'open_website', 'more_tools', 'memory'].every((n) => names.includes(n)));
+  assert.ok(!names.includes('create_note') && !names.includes('schedule_task'));
+  assert.ok(agent.selectTools('open spotify and save a note about it for me', true, true, true).some((t) => t.function.name === 'create_note'), 'a group the request names comes along');
+});
+
+test('computer task: long thinking is cut off for that step, with its notes kept, and the next step may think again', async () => {
+  const flags = [];
+  const long = (what) => async function* (req) {
+    flags.push(req.noReasoning);
+    for (let i = 0; i < 900; i++) yield { message: { thinking: what + i + ' ' } };
+    yield { message: { content: 'never reached' }, done: true };
+  };
+  const act = (x) => async function* (req) { flags.push(req.noReasoning); yield { message: { content: '', tool_calls: [{ function: { name: 'mouse_click', arguments: { x, y: 1 } } }] } }; yield { done: true }; };
+  const done = async function* (req) { flags.push(req.noReasoning); yield { message: { content: 'All done.' }, done: true }; };
+  const t = setup([long('alpha'), act(1), long('beta'), act(2), done], { runTool: async () => ({ text: 'Clicked.' }), policy: { enabled: true, autonomy: 'task' } });
+  const res = await t.chat(convo('click the button for me'));
+  assert.equal(res.ok, true);
+  assert.deepEqual(flags, [false, true, false, true, false]);
+  const sent = t.seen.map((r) => JSON.stringify(r.messages));
+  assert.match(sent[1], /My notes so far: …[^"]*alpha\d+/);
+  assert.match(sent[1], /Take the next action now/);
+  assert.ok(sent[3].includes('beta') && !sent[3].includes('alpha'), 'only the newest notes stay');
+
+  // a plain question may think as long as it likes
+  const free = async function* () { for (let i = 0; i < 900; i++) yield { message: { thinking: 'gamma' + i + ' ' } }; yield { message: { content: '42' }, done: true }; };
+  const q = setup([free]);
+  await q.chat(convo('what is six times seven'));
+  assert.equal(q.out(), '42');
+  assert.equal(q.seen.length, 1);
 });

@@ -99,6 +99,21 @@ test('in a task the safety check approved, each Enter goes to the check with wha
   assert.strictEqual(asked(), 1);
 });
 
+test('step by step, or in a task the user approved, Enter also goes to the check; "ask every time" never does', async () => {
+  for (const [autonomy, submit, approved, wantCheck] of [['step', 'task', false, true], ['task', 'task', false, true], ['task', 'always', true, false]]) {
+    const seen = [];
+    // refuse the Enter itself (a "yes" would press a real Enter key during the test)
+    const review = async (q) => { seen.push(q.action); return !/Press Enter/.test(q.action); };
+    const { c, asked } = make({ enabled: true, keyboard: 'allow', autonomy, submit, aiReview: true }, review);
+    const ctx = task('rename this layer to Sky');
+    ctx.task.lastTyped = 'Sky';
+    if (approved) ctx.task.approved = true;
+    await c.runTool('press_keys', { keys: 'enter' }, ctx);
+    assert.strictEqual(seen.some((a) => /Press Enter to submit what was just typed: "Sky"/.test(a)), wantCheck, autonomy + '/' + submit);
+    assert.strictEqual(asked(), 1, 'a refused Enter still asks the user');
+  }
+});
+
 test('Enter blocked in Settings is never sent to the safety check', async () => {
   let calls = 0;
   const { c } = make({ enabled: true, keyboard: 'once', autonomy: 'task', submit: 'off', aiReview: true }, async () => { calls++; return true; });
@@ -154,7 +169,9 @@ test('a small jiggle of the mouse (a palm on the touchpad) does not pause Bloop'
 test('element list from Windows UI Automation is parsed, and junk lines are skipped', () => {
   const { parseElements } = createControl({ screen: {}, loadIntegrations: () => ({}), saveIntegrations: () => {}, getWin: () => null })._test;
   const ui = parseElements('W\t0\t0\t800\t600\r\nE\tButton\tSave\t10\t20\t80\t30\nE\tEdit\t\t5\t5\t0\t10\ngarbage\nE\tHyperlink\t Docs \t1\t2\t3\t4\n');
-  assert.deepStrictEqual(ui.win, { l: 0, t: 0, r: 800, b: 600 });
+  assert.deepStrictEqual(ui.win, { l: 0, t: 0, r: 800, b: 600, hwnd: '', covered: false, title: '' });
+  const pinned = parseElements('W\t0\t0\t800\t600\t132456\t1\tNotes - Editor\nE\tButton\tSave\t10\t20\t80\t30');
+  assert.deepStrictEqual([pinned.win.hwnd, pinned.win.covered, pinned.win.title], ['132456', true, 'Notes - Editor'], 'background mode: the window handle, whether it is covered, its title');
   assert.deepStrictEqual(ui.items.map((e) => [e.type, e.name]), [['Button', 'Save'], ['Hyperlink', 'Docs']]); // zero width dropped
   assert.strictEqual(parseElements('E\tButton\tx\t1\t1\t5\t5'), null, 'no window line, no list');
 });
@@ -164,4 +181,89 @@ test('click_element with a number that is not in the latest screenshot asks for 
   const r = await c.runTool('click_element', { n: 3 }, {});
   assert.match(r.text, /no element 3 in the latest screenshot/);
   assert.strictEqual(asked(), 0);
+});
+
+test('background mode is on by default and can be turned off', () => {
+  const { sanitize } = createControl({ screen: {}, loadIntegrations: () => ({}), saveIntegrations: () => {}, getWin: () => null })._test;
+  assert.strictEqual(sanitize({}).background, true);
+  assert.strictEqual(sanitize({ background: false }).background, false);
+  assert.strictEqual(sanitize({ background: 'yes' }).background, true, 'junk keeps the default');
+});
+
+test('safety check provider: a provider id is kept, anything else is dropped; old model-only settings still load', () => {
+  const { sanitize } = createControl({ screen: {}, loadIntegrations: () => ({}), saveIntegrations: () => {}, getWin: () => null })._test;
+  assert.deepStrictEqual([sanitize({ reviewProvider: 'groq', reviewModel: 'llama-3.1-8b-instant' }).reviewProvider, sanitize({ reviewProvider: 'groq', reviewModel: 'llama-3.1-8b-instant' }).reviewModel], ['groq', 'llama-3.1-8b-instant']);
+  assert.strictEqual(sanitize({ reviewProvider: 'http://evil' }).reviewProvider, '');
+  assert.strictEqual(sanitize({ reviewModel: 'accounts/fireworks/models/gpt-oss-120b' }).reviewModel, 'accounts/fireworks/models/gpt-oss-120b');
+  assert.deepStrictEqual([sanitize({ reviewModel: 'gemma4:e2b' }).reviewProvider, sanitize({ reviewModel: 'gemma4:e2b' }).reviewModel], ['', 'gemma4:e2b']);
+});
+
+// Computer control with a fake screen stream: grabs records what was asked for, `changed` is what the stream reports.
+function looking(policy = {}) {
+  const grabs = [], st = { changed: null };
+  const d = { id: 1, size: { width: 1920, height: 1080 }, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 };
+  const c = createControl({
+    dialog: { showMessageBox: async () => ({ response: 0 }) }, clipboard: {}, getWin: () => null,
+    screen: { getPrimaryDisplay: () => d, getAllDisplays: () => [d], getCursorScreenPoint: () => ({ x: 5, y: 5 }), getDisplayNearestPoint: () => d, dipToScreenPoint: (p) => p },
+    modelCaps: async () => ({ vision: true }),
+    grabFrame: async (id, o) => { grabs.push(o); return o.check ? { changed: st.changed } : { b64: 'PIC', changed: st.changed, marked: false }; },
+    loadIntegrations: () => ({ control: { enabled: true, screen: 'allow', mouse: 'always', autonomy: 'step', ...policy } }), saveIntegrations: () => {},
+  });
+  return { c, grabs, st };
+}
+
+test('x and y: Gemma, Gemini and Qwen 3 use a 0-1000 grid, other models picture pixels', async () => {
+  const { c } = looking();
+  assert.deepStrictEqual(['@cf/google/gemma-4-26b-a4b-it', 'gemini-3-flash', 'qwen/qwen3.8-27b', 'gpt-5', 'claude-haiku-5-5', 'qwen2.5vl'].map(c._test.usesGrid), [true, true, true, false, false, false]);
+  const grid = await c.runTool('screen_capture', {}, { model: 'gemma4:e2b' });
+  assert.match(grid.text, /run from 0 to 1000/);
+  // y 868 on the grid is a real place; as pixels it is below a 1024x576 picture
+  assert.doesNotMatch((await c.runTool('mouse_click', { x: 293, y: 868 }, { model: 'gemma4:e2b' })).text, /outside the screen/);
+  const px = await c.runTool('screen_capture', {}, { model: 'gpt-5' });
+  assert.match(px.text, /It is 1024x576 pixels/);
+  assert.match((await c.runTool('mouse_click', { x: 293, y: 868 }, { model: 'gpt-5' })).text, /outside the screen/);
+});
+
+test('zoom: shows that part of the last picture, sharper, and x/y then count inside it', async () => {
+  const { c, grabs } = looking();
+  await c.runTool('screen_capture', {}, { model: 'gpt-5' });
+  const r = await c.runTool('screen_capture', { x: 512, y: 288, width: 256, height: 144 }, { model: 'gpt-5' });
+  assert.match(r.text, /zoomed into the part/);
+  const z = grabs[grabs.length - 1];
+  assert.deepStrictEqual(z.region, { x: 512, y: 288, w: 256, h: 144 });
+  assert.ok(z.pw > 480 && z.pw <= 960, 'larger than on the real screen, at most twice');
+  // a zoom inside the zoom is measured on the zoomed picture
+  await c.runTool('screen_capture', { x: 0, y: 0, width: z.pw / 2, height: z.ph / 2 }, { model: 'gpt-5' });
+  assert.deepStrictEqual(grabs[grabs.length - 1].region, { x: 512, y: 288, w: 128, h: 72 });
+});
+
+test('nothing changed: a note instead of a picture, but only while the AI still has the last one', async () => {
+  const { c, st } = looking();
+  const ctx = { model: 'gpt-5', settle: true, hasPicture: true };
+  assert.ok((await c.runTool('screen_capture', {}, ctx)).image, 'the first look is always a picture');
+  st.changed = 0;
+  const same = await c.runTool('screen_capture', {}, ctx);
+  assert.ok(same.same && !same.image);
+  assert.match(same.text, /Nothing on the screen changed/);
+  assert.ok((await c.runTool('screen_capture', {}, { ...ctx, hasPicture: false })).image);
+  st.changed = 0.1;
+  assert.ok((await c.runTool('screen_capture', {}, ctx)).image);
+});
+
+test('steps sent together: a click is skipped once the screen changed a lot; wait can watch for a change', async () => {
+  const { c, st } = looking({ mouse: 'allow' });
+  await c.runTool('screen_capture', {}, { model: 'gpt-5' });
+  st.changed = 0.6;
+  assert.match((await c.runTool('mouse_click', { x: 5, y: 5 }, { model: 'gpt-5', afterStep: true })).text, /^Skipped: the screen changed a lot/);
+  assert.match((await c.runTool('wait', { seconds: 5, until_change: true }, { model: 'gpt-5' })).text, /The screen changed after/);
+  st.changed = 0;
+  assert.match((await c.runTool('wait', { seconds: 1, until_change: true }, { model: 'gpt-5' })).text, /did not change/);
+});
+
+test('background typing: Enter in the text goes as a key press in order, the same way as the letters (Wordle: "crane" + Enter)', () => {
+  const { PS_BG } = looking().c._test;
+  const chars = PS_BG.slice(PS_BG.indexOf('public static void Chars('), PS_BG.indexOf('public static bool Front('));
+  assert.match(chars, /ch == \(char\)10 \? \(char\)13 : ch/);
+  assert.match(chars, /char\.IsLetterOrDigit\(c\) \|\| c == \(char\)13/);
+  assert.doesNotMatch(chars, /PostMessage/, 'posted and sent messages do not keep their order');
 });
