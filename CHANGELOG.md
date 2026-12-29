@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Word and board games in the browser: the AI gets the board as the page describes it ("1st letter, C, absent") instead of judging colors, and waits until a result is fully revealed before it looks.
+- A page's on-screen keyboard is no longer offered as buttons, so the AI types whole words instead of clicking letter by letter.
 - Fewer tokens per request: follow-ups get the kinds of tools just used instead of all of them, "on screen" counts as a computer task, and screenshots and skills leave one line in the chat instead of a long note.
 - Token counts in /usage are no longer too high with servers that repeat a running total in every chunk of a reply.
 - Cloudflare: requests carry a random session label, so they can reuse the cached start of the chat more often.

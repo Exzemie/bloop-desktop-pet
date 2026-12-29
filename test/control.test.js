@@ -267,3 +267,24 @@ test('background typing: Enter in the text goes as a key press in order, the sam
   assert.match(chars, /char\.IsLetterOrDigit\(c\) \|\| c == \(char\)13/);
   assert.doesNotMatch(chars, /PostMessage/, 'posted and sent messages do not keep their order');
 });
+
+test('an on-screen keyboard is not offered as buttons, and a board of tiles is read as text', () => {
+  const { splitKeyboard, boardText, PS_ELEMENTS } = looking().c._test;
+  const btn = (name) => ({ type: 'Button', name });
+  const keys = [...'qwertyuiopasdfghjkl'].map((c) => btn(c === 'e' ? 'e absent' : c === 'i' ? 'i present in another position' : 'add ' + c));
+  const r = splitKeyboard([btn('Settings'), ...keys, btn('enter')]);
+  assert.deepEqual(r.items.map((e) => e.name), ['Settings', 'enter']);
+  assert.match(r.keyboard, /type_text enters a whole word/);
+  assert.match(r.keyboard, /e absent, i present in another position/);
+  const few = [btn('A'), btn('B'), btn('x'), btn('Save a copy')]; // a few letter buttons are ordinary buttons
+  assert.deepEqual(splitKeyboard(few), { items: few, keyboard: '' });
+
+  const tile = (row, col, name) => ({ type: 'Image', name, l: 100 + col * 60, t: 200 + row * 60, w: 56, h: 56 });
+  const pics = [{ type: 'Image', name: 'Logo', l: 0, t: 0, w: 300, h: 90 }];
+  for (let row = 0; row < 3; row++) for (let col = 4; col >= 0; col--) pics.push(tile(row, col, (col + 1) + ', ' + (row ? 'empty' : 'CRANE'[col] + ', absent')));
+  const text = boardText(pics);
+  assert.match(text, /row 1: 1, C, absent; 2, R, absent; 3, A, absent; 4, N, absent; 5, E, absent\nrow 2: empty\nrow 3: empty$/);
+  assert.ok(!text.includes('Logo'));
+  assert.equal(boardText(pics.slice(0, 6)), '', 'a few pictures are not a board');
+  assert.ok(PS_ELEMENTS.includes('$C::Image'));
+});
