@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Bloop notices when its clicks lead nowhere: after 3 clicks that change nothing, or 10 clicks in a row, the AI is told to try another way; after 6 or 30 it stops and says so. The chat now shows where each click went.
 - Word and board games in the browser: the AI gets the board as the page describes it ("1st letter, C, absent") instead of judging colors, and waits until a result is fully revealed before it looks.
 - A page's on-screen keyboard is no longer offered as buttons, so the AI types whole words instead of clicking letter by letter.
 - Fewer tokens per request: follow-ups get the kinds of tools just used instead of all of them, "on screen" counts as a computer task, and screenshots and skills leave one line in the chat instead of a long note.

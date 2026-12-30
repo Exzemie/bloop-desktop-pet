@@ -1235,7 +1235,7 @@ module.exports = function createControl(deps) {
           if (deny) return T(deny);
           const err = await doMouse(act, a);
           if (!err && act === 'click') lastClick = { x: Number(a.x), y: Number(a.y) };
-          return T(err || { move: 'Pointed there.', click: 'Clicked.', scroll: 'Scrolled.', drag: 'Dragged.' }[act]); // a fresh screenshot follows clicks automatically (agent.js live view)
+          return { ...T(err || { move: 'Pointed there.', click: 'Clicked.', scroll: 'Scrolled.', drag: 'Dragged.' }[act]), clicked: a.el ? trunc(a.el.name, 40) : '' }; // a fresh screenshot follows clicks automatically (agent.js live view)
         }
         case 'list_windows': {
           const deny = await authorize('screen', 'safe', 'Let Bloop see which windows are open?', 'Bloop will read the titles of your open windows.');

@@ -334,3 +334,29 @@ test('"on screen" is a computer task, and a follow-up gets the kinds of tools ju
   await t.chat(convo('do the wordle on screen'));
   assert.ok(t.out().includes('↳ Screenshot attached.') && !t.out().includes('Long notes'));
 });
+
+test('clicks that lead nowhere: the AI is told, then Bloop stops; typing in between starts the count again', async () => {
+  const clicksThen = (n) => Array.from({ length: n }, (_, i) => call('mouse_click', { x: 100 + i, y: 50 }));
+  const notes = (t) => t.seen.map((r) => r.messages.filter((m) => /Bloop system note: .*(clicks changed nothing|clicks in a row)/.test(String(m.content))).length);
+  const run = async (script, changes) => {
+    let k = 0;
+    const runTool = async (name) => (name !== 'screen_capture' ? { text: name === 'type_text' ? 'Typed.' : 'Clicked.' } : k++ && !changes ? { text: 'Nothing on the screen changed.', same: true } : { text: 'Screenshot attached.', image: 'IMG' + k });
+    const t = setup([call('screen_capture'), ...script, say('All done.')], { cloud: false, runTool, policy: { enabled: true, autonomy: 'task', maxSteps: 60 } });
+    await t.chat(convo('click the button for me'));
+    return t;
+  };
+  const dead = await run(clicksThen(12), false);
+  assert.match(dead.out(), /several times and nothing changed, so I stopped/);
+  assert.equal(dead.seen.length, 7, 'one look and six clicks');
+  assert.equal(notes(dead)[4], 1, 'told after the third');
+  assert.match(dead.out(), /Clicked at x=100, y=50\./);
+
+  const busy = await run(clicksThen(40), true);
+  assert.match(busy.out(), /30 times in a row without finishing, so I stopped/);
+  assert.equal(notes(busy)[10], 0);
+  assert.equal(notes(busy)[11], 1, 'told after the tenth');
+
+  const fine = await run([...clicksThen(8), call('type_text', { text: 'crane' }), ...clicksThen(8)], true);
+  assert.match(fine.out(), /All done\./);
+  assert.ok(notes(fine).every((n) => n === 0));
+});

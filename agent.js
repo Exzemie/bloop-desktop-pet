@@ -11,6 +11,7 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
   const smallStep = (name, a) => (name === 'type_text' && !/[\r\n]/.test(String((a && a.text) || '')))
     || (name === 'press_keys' && /^(backspace|delete|space|shift|[a-z0-9])$/i.test(String((a && a.keys) || '').trim()));
   // Tools that only look (never change anything): repeating them is not a loop.
+  const CLICKS = new Set(['mouse_click', 'click_element']);
   const LOOK_TOOLS = new Set(['screen_capture', 'wait', 'list_windows', 'read_clipboard', 'get_local_time']);
   // These change what is on screen without being clicks: the next look comes by itself too.
   const OPENERS = new Set(['wait', 'launch_app', 'open_website']);
@@ -182,6 +183,8 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
       const before = now.trim().length <= 60 ? asked.slice(-4, -1) : [];
       const task = { approved: false, denied: false, request: before.length ? 'Earlier requests, oldest first: ' + before.map((r) => JSON.stringify(r)).join(', ') + '\nNow: ' + now : now };
       const recentCalls = [];
+      // Clicks in a row with nothing else done in between, how many of those looks showed no change, and when to say so next.
+      let clicks = 0, idle = 0, clickNote = 10;
       let screen = '', looked = false; // the latest screenshot, and whether one was taken since the last action
       let liveView = false; // once the model has seen the screen, Bloop attaches a fresh frame after every action itself
       // Only the newest look stays in the conversation, picture and list: old ones are wrong by now (their numbers mean
@@ -284,7 +287,7 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
           // memory and skill calls are bookkeeping, not progress on the user's task (keeps the "finish the task" nudges honest)
           toolsRun += assistantMessage.tool_calls.filter((c) => !QUIET_TOOLS.has(String((c.function || {}).name))).length;
           conversation.push({ role: 'assistant', content, tool_calls: assistantMessage.tool_calls, ...(assistantMessage._raw ? { _raw: assistantMessage._raw } : {}) });
-          let screenshot = null, acted = false, opened = false, shotMsg = null;
+          let clicked = false, screenshot = null, acted = false, opened = false, shotMsg = null;
           // Bloop's own words before acting ("Opening Settings") go next to its pointer
           if (content.trim() && assistantMessage.tool_calls.some((c) => control.isControlTool(String((c.function || {}).name)))) control.narrate(content.trim().split(/(?<=[.!?])\s/)[0]);
           for (const call of assistantMessage.tool_calls.slice(0, MAX_BATCH)) {
@@ -312,6 +315,8 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
                 const r = await control.runTool(toolName, args, { model, task, provider: pid, local: !cloud, signal: ctrl.signal, afterStep: acted, hasPicture: hasPicture() });
                 if (r.same) looked = true;
                 result = r.text;
+                // say where it clicked, for the AI and for whoever reads the chat later (a name is screen content, see below)
+                if (CLICKS.has(toolName) && /^Clicked\./.test(result)) result = 'Clicked ' + (toolName === 'click_element' ? 'number ' + Number(args.n) + (r.clicked && !(cloud && !providers.load().cloudVision) ? ' "' + r.clicked + '"' : '') : 'at x=' + Math.round(args.x) + ', y=' + Math.round(args.y)) + result.slice(7);
                 if (r.image || r.elements) {
                   // a cloud AI only sees the screen if the user allowed it (Settings > AI). The list of what can be
                   // clicked is screen content too (names of emails, files, pages), so it is withheld with the picture.
@@ -331,6 +336,10 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
             if (OPENERS.has(toolName) && !/^(Error|Action failed|Cancelled)/.test(String(result))) opened = true;
             if (toolName === 'screen_capture' && screenshot) liveView = true;
             else if (control.isControlTool(toolName) && !LOOK_TOOLS.has(toolName) && !smallStep(toolName, args) && !/^(Error|Action failed|Cancelled|Skipped)/.test(String(result))) acted = true;
+            if (!/^(Error|Action failed|Cancelled|Skipped)/.test(String(result))) {
+              if (CLICKS.has(toolName)) { clicks++; clicked = true; }
+              else if (!LOOK_TOOLS.has(toolName) && !QUIET_TOOLS.has(toolName) && toolName !== 'mouse_move') { clicks = idle = 0; clickNote = 10; }
+            }
             // Stuck check input: the same failure, or the same action after seeing the very same screen, counts as a repeat.
             // Back-to-back repeats without looking (backspace x3, scroll x3) are on purpose and never match.
             if (toolName === 'screen_capture' && screenshot) { screen = screenshot.length + ':' + screenshot.slice(-64); looked = true; }
@@ -346,6 +355,7 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
           if (!screenshot && (acted || opened) && liveView && !task.denied && !ctrl.signal.aborted) {
             // settle: waits for the screen to finish reacting to the action (see preload.js)
             const r = await control.runTool('screen_capture', {}, { model, task, provider: pid, settle: true, local: !cloud, hasPicture: hasPicture() }).catch(() => null);
+            if (clicked && r) idle = r.same ? idle + 1 : 0;
             if (r && r.same) { looked = true; conversation.push({ role: 'user', content: '[' + r.text + ']' }); }
             if (r && r.image) { screenshot = r.image; auto = r.text; screen = screenshot.length + ':' + screenshot.slice(-64); looked = true; }
           }
@@ -360,6 +370,15 @@ module.exports = function createAgent({ providers, control, tools: AI_TOOLS, run
           if (!skillTouched && withMemory && toolsRun >= SKILL_NUDGE_AT && toolSet.some((t) => t.function.name === 'skill')) {
             skillTouched = true;
             conversation.push({ role: 'user', content: '[Bloop system note: this task has taken ' + toolsRun + ' steps. When it is done, if the user is likely to want it again, save the steps that worked with the skill tool before your final reply.]' });
+          }
+          // Clicking on and on without getting anywhere: say so, and stop when that does not help.
+          if (clicked && (idle >= 6 || clicks >= 30)) {
+            sendToken('\nI clicked ' + (idle >= 6 ? 'several times and nothing changed' : clicks + ' times in a row without finishing') + ', so I stopped. Tell me what to try, or say "continue" if that was right.');
+            break;
+          }
+          if (clicked && (idle === 3 || clicks >= clickNote)) {
+            if (clicks >= clickNote) clickNote += 10;
+            conversation.push({ role: 'user', content: '[Bloop system note: ' + (idle === 3 ? 'your last 3 clicks changed nothing.' : clicks + ' clicks in a row and nothing else.') + ' If they are not clearly getting you closer to the goal, stop clicking and work another way: type_text for words (no click needed first in a game or on a plain page), press_keys, scrolling, or a zoomed screen_capture to see what is really there. If the goal is already reached, or you cannot go on, say so now.]' });
           }
           // Stuck detection: the same repeat (see above) three times in the last four actions means it is looping.
           if (recentCalls.length >= 3 && recentCalls.slice(-4).filter((x) => x === recentCalls[recentCalls.length - 1]).length >= 3) {
