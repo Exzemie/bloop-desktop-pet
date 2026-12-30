@@ -45,6 +45,24 @@ const CATALOG = [
   { id: 'together', label: 'Together AI', short: 'Together', kind: 'openai', base: 'https://api.together.xyz/v1',
     keyUrl: 'https://api.together.ai/settings/api-keys', exclude: /embed|rerank|flux|stable-diffusion|whisper|guard|sonic|cartesia/i,
     prefer: [/Llama-3\.3-70B-Instruct-Turbo/i, /Instruct-Turbo/i] },
+  { id: 'cerebras', label: 'Cerebras (very fast)', short: 'Cerebras', kind: 'openai', base: 'https://api.cerebras.ai/v1',
+    keyUrl: 'https://cloud.cerebras.ai', prefer: [/gpt-oss-120b/, /llama-3\.3-70b/, /qwen-3/], vision: /llama-4|vision/i },
+  { id: 'fireworks', label: 'Fireworks AI', short: 'Fireworks', kind: 'openai', base: 'https://api.fireworks.ai/inference/v1',
+    keyUrl: 'https://fireworks.ai/account/api-keys', exclude: /flux|stable-diffusion|playground|image|whisper/i,
+    prefer: [/gpt-oss-120b/, /llama-v3p3-70b/, /deepseek-v3/], vision: /vl|vision|llama4/i },
+  { id: 'nvidia', label: 'NVIDIA (build.nvidia.com)', short: 'NVIDIA', kind: 'openai', base: 'https://integrate.api.nvidia.com/v1',
+    keyUrl: 'https://build.nvidia.com', exclude: /embed|rerank|parse|safety|guard|clip|retriever/i,
+    prefer: [/llama-3\.3-70b-instruct/, /llama-4/, /gpt-oss-120b/], vision: /vision|vl|llama-4/i },
+  { id: 'huggingface', label: 'Hugging Face (Inference Providers)', short: 'Hugging Face', kind: 'openai', base: 'https://router.huggingface.co/v1',
+    keyUrl: 'https://huggingface.co/settings/tokens', keyHint: 'hf_… (with "Make calls to Inference Providers")',
+    prefer: [/Llama-3\.3-70B-Instruct/i, /gpt-oss-120b/, /Qwen3/i], vision: /vl|vision|llama-4|gemma-3/i },
+  { id: 'sambanova', label: 'SambaNova Cloud', short: 'SambaNova', kind: 'openai', base: 'https://api.sambanova.ai/v1',
+    keyUrl: 'https://cloud.sambanova.ai/apis', prefer: [/Llama-3\.3-70B/i, /DeepSeek-V3/i, /gpt-oss-120b/], vision: /llama-4|vision/i },
+  // Its address holds the user's account ID (Settings asks for it and saves the address), and its model list lives at
+  // .../ai/models/search instead of /models.
+  { id: 'cloudflare', label: 'Cloudflare Workers AI', short: 'Cloudflare', kind: 'openai', base: '', needsAccount: true,
+    keyUrl: 'https://dash.cloudflare.com/profile/api-tokens', keyHint: 'API token with Workers AI permission',
+    prefer: [/llama-3\.3-70b/, /gpt-oss-120b/, /llama-4-scout/, /llama-3\.1-8b/], vision: /vision|llava|llama-4|gemma-[34]|mistral-small-3|kimi-k2/i },
   { id: 'custom', label: 'Custom (any OpenAI-compatible server)', short: 'Custom', kind: 'openai', keyOptional: true, base: '' },
 ];
 const BY_ID = Object.fromEntries(CATALOG.map((p) => [p.id, p]));
@@ -59,6 +77,7 @@ class ProviderError extends Error {
 
 module.exports = function createProviders({ app, safeStorage, writeJsonAtomic }) {
   const cfgPath = () => path.join(app.getPath('userData'), 'ai-config.json');
+  const SESSION = require('crypto').randomUUID();
   const DEFAULTS = { provider: 'ollama', keys: {}, base: {}, temperature: 0.4, maxTokens: 0, ctx: 8192, effort: '', cloudVision: false, dailyLimit: 0, usage: null };
   let cfg = null;
   function load() {
@@ -106,7 +125,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
   function catalog() {
     const c = load();
     return CATALOG.map((p) => ({
-      id: p.id, label: p.label, short: p.short, kind: p.kind, local: !!p.local, keyless: !!p.keyless, keyOptional: !!p.keyOptional,
+      id: p.id, label: p.label, short: p.short, kind: p.kind, local: !!p.local, keyless: !!p.keyless, keyOptional: !!p.keyOptional, needsAccount: !!p.needsAccount,
       keyUrl: p.keyUrl || '', keyHint: p.keyHint || '', defaultBase: p.base, base: c.base[p.id] || '',
       hasKey: !!(c.keys[p.id] && c.keys[p.id].data), keyTail: (c.keys[p.id] && c.keys[p.id].tail) || '',
       keyEncrypted: !!(c.keys[p.id] && c.keys[p.id].data && !c.keys[p.id].plain),
@@ -124,7 +143,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     if ('temperature' in patch) c.temperature = Math.max(0, Math.min(2, Number(patch.temperature) || 0));
     if ('maxTokens' in patch) c.maxTokens = Math.max(0, Math.min(200000, Math.round(Number(patch.maxTokens) || 0)));
     if ('ctx' in patch) c.ctx = [2048, 4096, 8192, 16384, 32768, 65536].includes(Number(patch.ctx)) ? Number(patch.ctx) : 8192;
-    if ('effort' in patch) c.effort = ['', 'low', 'medium', 'high', 'xhigh', 'max'].includes(patch.effort) ? patch.effort : '';
+    if ('effort' in patch) c.effort = ['', 'off', 'low', 'medium', 'high', 'xhigh', 'max'].includes(patch.effort) ? patch.effort : '';
     if ('cloudVision' in patch) c.cloudVision = !!patch.cloudVision;
     if ('dailyLimit' in patch) c.dailyLimit = Math.max(0, Math.min(100000, Math.round(Number(patch.dailyLimit) || 0)));
     if (patch.base && typeof patch.base === 'object') {
@@ -197,6 +216,29 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     } else if (p.kind === 'anthropic') {
       const client = await anthropicClient(p);
       for await (const m of client.models.list({ limit: 100 })) { ids.push(m.id); if (ids.length >= 200) break; }
+    } else if (p.id === 'cloudflare') {
+      if (!baseOf(p)) throw new ProviderError('Enter your Cloudflare Account ID in Settings first.');
+      const key = await getKey(p.id);
+      const root = baseOf(p).replace(/\/ai\/v1$/, '');
+      for (let page = 1; page <= 5; page++) { // text models only, 100 a page
+        const r = await fetch(root + '/ai/models/search?task=Text%20Generation&per_page=100&page=' + page, { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(12000) });
+        if (!r.ok) throw new ProviderError(friendly(p, r.status, await r.text().catch(() => '')), r.status);
+        const list = (await r.json()).result;
+        if (!Array.isArray(list) || !list.length) break;
+        for (const m of list) {
+          const id = String(m.name || m.id || '');
+          if (!/^@(cf|hf)\//.test(id)) continue;
+          ids.push(id);
+          // the catalog's properties say what a model can do ("Function calling", "Reasoning", "Vision" on its pages).
+          // Tools: only models marked for it (Bloop's agent needs them). Reasoning and vision: marked ones; others fall back to the name.
+          const props = Array.isArray(m.properties) ? m.properties : null;
+          if (props) {
+            const has = (re) => props.some((x) => x && re.test(String(x.property_id || x.name || '')) && !/^(false|no|0)$/i.test(String(x.value)));
+            meta[id] = { tools: has(/function.?calling|tool/i), ...(has(/vision|image/i) ? { vision: true } : {}), ...(has(/reason|thinking/i) ? { thinking: true } : {}) };
+          }
+        }
+        if (list.length < 100) break;
+      }
     } else {
       const key = await getKey(p.id);
       const r = await fetch(baseOf(p) + '/models', { headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(p.headers || {}) }, signal: AbortSignal.timeout(p.local ? 2500 : 12000) });
@@ -230,6 +272,8 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     }
     return ids[0] || '';
   }
+  // The model Bloop would pick for a provider (its list is fetched if needed); '' when the list cannot be read.
+  async function defaultFor(pid) { const m = await listModels(pid).catch(() => null); return m ? defaultModel(prov(pid), m.ids) : ''; }
   // The short list for the dropdown at the top of the chat. The full list is in Settings.
   function curated(p, ids) {
     if (p.local) return ids;
@@ -246,7 +290,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     const p = prov();
     const base = { provider: p.id, label: p.label, short: p.short, cloud: !p.local, kind: p.kind };
     if (!hasKey(p)) return { ...base, running: false, needsKey: true, models: [], allModels: [] };
-    if (p.id === 'custom' && !baseOf(p)) return { ...base, running: false, needsBase: true, models: [], allModels: [] };
+    if ((p.id === 'custom' || p.needsAccount) && !baseOf(p)) return { ...base, running: false, needsBase: true, models: [], allModels: [] };
     try {
       const m = await listModels(p.id);
       return { ...base, running: true, models: curated(p, m.ids), allModels: m.ids, defaultModel: defaultModel(p, m.ids) };
@@ -285,7 +329,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
       : p.vision ? p.vision.test(id)
         : p.id === 'openai' ? /gpt-4o|gpt-4\.1|gpt-5|^o[134]|chatgpt/i.test(id)
           : p.local || p.id === 'custom' || p.id === 'openrouter'; // unknown: let it try
-    const thinking = meta.thinking != null ? meta.thinking : /reasoner|r1|qwq|qwen3|gpt-oss|grok-3-mini|thinking|magistral/i.test(id);
+    const thinking = meta.thinking != null ? meta.thinking : /reasoner|r1|qwq|qwen3|gpt-oss|grok-3-mini|thinking|magistral|gemma-4/i.test(id);
     return { tools: meta.tools !== false, vision, thinking, known: !p.local && p.id !== 'custom' };
   }
 
@@ -396,9 +440,15 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     } finally { try { await reader.cancel(); } catch { /* already closed */ } }
   }
 
+  // Settings > AI > Reasoning effort for models other than Claude: low / medium / high, the levels these APIs share
+  // (Claude's "Extra high" and "Max" are sent as high). '' = leave it to the model.
+  const plainEffort = () => ({ low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }[load().effort] || '');
+
   // ---- Ollama (unchanged behaviour: NDJSON straight through)
   async function* ollamaStream(p, { model, messages, tools, think, signal, temperature }) {
     const c = load();
+    if (c.effort === 'off' && think !== false) think = /gpt-oss/i.test(model) ? 'low' : false; // gpt-oss cannot stop thinking, only think less
+    else if (think !== false && plainEffort() && /gpt-oss/i.test(model)) think = plainEffort(); // gpt-oss takes a level instead of true/false
     let res;
     try {
       res = await fetch(baseOf(p) + '/api/chat', {
@@ -421,22 +471,34 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
   }
 
   // ---- OpenAI-compatible (OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, xAI, Together, LM Studio, custom)
-  async function* openaiStream(p, { model, messages, tools, wantThink, signal, temperature }) {
+  async function* openaiStream(p, { model, messages, tools, signal, temperature, noReasoning }) {
     const c = load();
     const key = await getKey(p.id);
     const body = { model, messages: toOpenAI(messages), stream: true };
     if (tools && tools.length) body.tools = tools;
     let withTemp = true, maxParam = p.maxParam || 'max_tokens', withUsage = !!p.usage;
-    for (let attempt = 0; attempt < 4; attempt++) {
+    // only to models that reason. Off = 'none' (gpt-oss cannot switch thinking off, so it gets low)
+    const off = c.effort === 'off' || !!noReasoning; // noReasoning: the agent caught the model thinking in circles
+    let effort = (off || plainEffort()) && (await caps(model, p.id)).thinking
+      ? (off ? (/gpt-oss/i.test(model) ? 'low' : 'none') : plainEffort()) : '';
+    for (let attempt = 0; attempt < 5; attempt++) {
       const b = { ...body };
       if (withTemp) b.temperature = temperature ?? c.temperature;
+      if (effort === 'none') {
+        // each API says "no thinking" its own way; Cloudflare's models switch it in their chat template
+        if (p.id === 'openrouter') b.reasoning = { enabled: false };
+        else if (p.id === 'cloudflare') b.chat_template_kwargs = { enable_thinking: false };
+        else b.reasoning_effort = 'none';
+      } else if (effort) { if (p.id === 'openrouter') b.reasoning = { effort }; else b.reasoning_effort = effort; }
       if (c.maxTokens) b[maxParam] = c.maxTokens;
       if (withUsage) b.stream_options = { include_usage: true };
       let res;
       try {
         res = await fetch(baseOf(p) + '/chat/completions', {
           method: 'POST', signal,
-          headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(p.headers || {}) },
+          headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(p.headers || {}),
+            // keeps a chat on the Cloudflare server that already holds its start in cache; a random id, new at each start
+            ...(p.id === 'cloudflare' ? { 'x-session-affinity': SESSION } : {}) },
           body: JSON.stringify(b),
         });
       } catch (e) { if (signal && signal.aborted) throw e; throw netError(p, e); }
@@ -446,13 +508,15 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
         if (res.status === 400 && withTemp && /temperature/i.test(text)) { withTemp = false; continue; }
         if (res.status === 400 && c.maxTokens && /max_tokens|max_completion_tokens/i.test(text)) { maxParam = maxParam === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens'; continue; }
         if (res.status === 400 && withUsage && /stream_options|include_usage/i.test(text)) { withUsage = false; continue; }
+        if ((res.status === 400 || res.status === 422) && effort && /reasoning|effort|chat_template|enable_thinking/i.test(text)) { effort = ''; continue; }
         let detail = text;
         try { const j = JSON.parse(text); detail = (j.error && (j.error.message || j.error)) || j.message || text; } catch { /* plain text */ }
         throw new ProviderError(friendly(p, res.status, typeof detail === 'string' ? detail : JSON.stringify(detail)), res.status);
       }
       record(p.id, 0, 0, 1);
       const calls = [];
-      let sawText = false;
+      let sawText = false, usage = null;
+      try {
       for await (const line of sseLines(res, signal)) {
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
@@ -460,12 +524,12 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
         let j;
         try { j = JSON.parse(data); } catch { continue; }
         if (j.error) throw new ProviderError(friendly(p, j.error.code || 0, j.error.message || JSON.stringify(j.error)));
-        if (j.usage) record(p.id, j.usage.prompt_tokens || 0, j.usage.completion_tokens || 0, 0, (j.usage.prompt_tokens_details || {}).cached_tokens || 0);
+        if (j.usage) usage = j.usage; // some servers send a running total in every chunk: only the last one counts
         const ch = j.choices && j.choices[0];
         const d = ch && ch.delta;
         if (!d) continue;
         const thought = d.reasoning_content || d.reasoning;
-        if (thought && wantThink) yield { message: { thinking: String(thought) } };
+        if (thought) yield { message: { thinking: String(thought) } }; // the agent shows it only when asked, but watches it for loops
         if (d.content) { sawText = true; yield { message: { content: String(d.content) } }; }
         for (const tc of d.tool_calls || []) {
           const i = tc.index != null ? tc.index : calls.length;
@@ -475,6 +539,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
           if (tc.function && tc.function.arguments) slot.args += typeof tc.function.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function.arguments);
         }
       }
+      } finally { if (usage) record(p.id, usage.prompt_tokens || 0, usage.completion_tokens || 0, 0, (usage.prompt_tokens_details || {}).cached_tokens || 0); }
       const done = calls.filter((x) => x && x.name);
       if (done.length) {
         yield { message: { content: '', tool_calls: done.map((x) => {
@@ -501,7 +566,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     const { system, messages: msgs } = toAnthropic(messages);
     if (!msgs.length) throw new ProviderError('There is nothing to send yet.');
     // Plain chat (no tools) needs little thinking, and output tokens cost the most. The user's own effort setting wins.
-    const effort = c.effort || (tools && tools.length ? '' : 'low');
+    const effort = (c.effort === 'off' ? 'low' : c.effort) || (tools && tools.length ? '' : 'low'); // Claude has no off: lowest is low
     const opts = { thinking: true, effort: !!effort, fallbacks: CLAUDE_FALLBACK.test(model), cache: true, eager: true };
     for (let attempt = 0; attempt < 6; attempt++) {
       const betas = [];
@@ -613,7 +678,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
   function keyPage(pid) { const p = BY_ID[pid]; return p && p.keyUrl ? p.keyUrl : ''; }
 
   return {
-    CATALOG, ProviderError, load, publicConfig, setConfig, setKey, clearKey, keyPage, status, listModels, caps, stream, isCloud,
+    CATALOG, ProviderError, load, publicConfig, defaultFor, setConfig, setKey, clearKey, keyPage, status, listModels, caps, stream, isCloud,
     active: () => prov().id, label: (pid) => prov(pid).short, ollamaBase: () => baseOf(BY_ID.ollama), checkLimit, usageToday, record,
     toOpenAI, toAnthropic, // exported for tests
   };

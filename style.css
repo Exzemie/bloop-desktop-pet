@@ -245,6 +245,28 @@ html, body {
   border-radius: 999px;
   pointer-events: none;
 }
+/* shown on the pet while Bloop works on the computer (see control.busy) */
+#stop-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font: 600 12px/1 system-ui, sans-serif;
+  background: #1b1b1f;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+}
+#stop-badge b { width: 9px; height: 9px; border-radius: 2px; background: #d71921; }
+#stop-badge:hover { background: #d71921; }
+#stop-badge:hover b { background: #fff; }
 #pomo-phase { font-size: 9px; letter-spacing: 0.18em; color: var(--dim); }
 #pomo-phase::before { content: "\25CF\00a0\00a0"; color: var(--accent); }
 #pomo.brk #pomo-phase::before { color: var(--fg); }
