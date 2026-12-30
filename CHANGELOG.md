@@ -1,43 +1,6 @@
 # Changelog
 
 ## Unreleased
-- Bloop notices when its clicks lead nowhere: after 3 clicks that change nothing, or 10 clicks in a row, the AI is told to try another way; after 6 or 30 it stops and says so. The chat now shows where each click went.
-- Word and board games in the browser: the AI gets the board as the page describes it ("1st letter, C, absent") instead of judging colors, and waits until a result is fully revealed before it looks.
-- A page's on-screen keyboard is no longer offered as buttons, so the AI types whole words instead of clicking letter by letter.
-- Fewer tokens per request: follow-ups get the kinds of tools just used instead of all of them, "on screen" counts as a computer task, and screenshots and skills leave one line in the chat instead of a long note.
-- Token counts in /usage are no longer too high with servers that repeat a running total in every chunk of a reply.
-- Cloudflare: requests carry a random session label, so they can reuse the cached start of the chat more often.
-- Less overthinking in computer tasks: thinking has a limit per step (set by Reasoning effort; High has none). Past it, Bloop keeps the model's notes and tells it to act. Clicking the plain page no longer says a field is ready.
-- Fixed background typing when the text ends with Enter (a Wordle guess, for example): the letters now arrive as key presses too, and text with several lines keeps its order.
-- Clicks land where the AI means with Gemma, Gemini and Qwen 3: these models answer on a 0-1000 grid, which Bloop used to read as pixels.
-- Computer control sends much less per step: only the newest look at the screen is kept (old lists of clickable items used to pile up), tasks get only the tools they need, and when nothing changed the AI gets a one-line note instead of a new picture.
-- Sharper views: in background mode the picture shows only the window Bloop works in, and the AI can zoom into part of the screen to read small text. New setting Screen pictures (Smart, Light, Sharp).
-- Fewer round trips: the AI can send up to 6 steps in one reply, and later clicks are skipped if the screen changed a lot in between. A fresh picture also follows waiting and opening apps or sites, and wait can watch for the screen to change (up to 60 s) without using requests.
-- Loop guard: when a model's thinking goes round in circles, Bloop stops it and asks again with thinking off; a reply that keeps repeating itself is cut off with a note.
-- Background typing reaches Chrome, Edge and other Chromium apps behind your other windows, including pages that listen for key presses (Wordle and other games). Letters and digits now go as key presses with their case kept.
-- Reasoning effort has an Off option (no thinking, fastest) where the model allows it; gpt-oss goes to low.
-- The chat no longer pulls you down while Bloop is working: scroll up to read, and it follows new text again once you scroll back to the bottom.
-- Reasoning effort for every provider (Settings > AI > Reasoning effort): low, medium or high, sent to models that reason (gpt-oss, o-series, Gemini, Qwen3, Gemma 4…) as `reasoning_effort` (`reasoning.effort` on OpenRouter, a think level for gpt-oss on Ollama). If a provider refuses it, Bloop drops it and asks again.
-- Cloudflare Workers AI as a provider (free plan: 10,000 neurons a day). Settings asks for your Account ID and an API token; the model list shows Cloudflare's text models, and what each can do (function calling, reasoning, vision) is read from Cloudflare's catalog.
-- More AI providers: Cerebras, Fireworks AI, NVIDIA (build.nvidia.com), Hugging Face Inference Providers and SambaNova Cloud, next to Groq, Mistral, DeepSeek, xAI and Together. `/ai hf`, `/ai nim` and `/ai samba` work as short names.
-- The AI safety check can use its own provider and model (Settings > Computer control > Safety check AI): the chat AI, a model on this computer, or any cloud provider with a saved key, such as Groq for near-instant checks.
-- The AI safety check now looks for risk instead of proof of safety: ordinary steps run, and only a risky one (deleting, spending, sending or posting to people, settings, installs, private data, or something you did not ask for) asks you. It also checks Enter in step-by-step mode and in tasks you approved yourself, so plain Enters (a search, a game guess, a field in the app you asked about) stop asking. "Enter / submit: Ask every time" still always asks.
-- Work in the background (Windows, on by default; idea from Freefall): Bloop picks one window per task and works in it without your mouse or keyboard, so you can keep using the computer at the same time, even in front of that window. Buttons, checkboxes, tabs and links are pressed through Windows UI Automation, text goes straight into fields, scrolling goes to the window directly, and your pointer never moves. When other windows cover it, the screenshot shows Bloop's window pasted on top. focus_window switches the window Bloop works in without bringing it forward. Ctrl/Alt/Win shortcuts still need its window in front, and dragging still borrows the mouse. Turn it off in Settings > Computer control.
-- Instant commands (idea from Freefall): "scroll down 3", "page up", "again", "a little more", "next tab", "go back", "reload", "undo", "find", "press ctrl+t" and "type hello" run at once with no AI call, even with the AI offline, and still ask permission the usual way. Anything longer goes to the AI as before.
-- Live view for computer control: once the AI has looked at the screen, Bloop attaches a fresh screenshot after every click, scroll, Enter or shortcut (not after plain typing), so the AI no longer has to ask for one.
-- Screenshots come from a screen stream kept open in a hidden window while Bloop works (about 15 ms each instead of about 200 ms), and wait until the screen has finished reacting to the last action (0.4 to 1.5 s) instead of a fixed pause.
-- Your mouse comes first: if you move it while Bloop works, Bloop waits until you stop, then looks again before acting.
-- An Enter that you did not confirm yourself now counts down for 3 seconds on Bloop's pointer; moving the mouse or Ctrl+Shift+K cancels it.
-- Bloop's pointer shows what Bloop is doing, can circle and label a spot on screen, and has a speed setting (Settings > Computer control > Pointer speed).
-- A Stop button sits at the top of the screen while Bloop works on the computer.
-- Messages you type while Bloop is working are added to the task in progress instead of waiting.
-- Clicks, key presses and typing run through a PowerShell kept open during a task: a click takes about 0.15 s instead of about 1 s.
-- The screenshot after a click shows a red ring where the click landed, and the AI is told when the screen did not change.
-- On Windows, each screenshot lists what can be clicked in the window in front (buttons, fields, links, menus, tabs), with matching yellow numbered tags drawn on it; the AI clicks one with the new click_element tool. Models that cannot see images get the list alone. With "Let cloud AI see screenshots" off, the list is withheld too.
-- Several screens: Bloop works on the screen with the window in front (or your mouse), and its pointer follows.
-- The Stop button now sits on the pet while it is on screen (a bar at the top of the screen when it is hidden).
-- Settings > Computer control > Screenshot size: 768 px for faster local models.
-- "You have the mouse" now needs a deliberate move, not a palm brushing the touchpad.
 
 ## 3.1.0
 - Added explicit Obsidian vault selection and bounded Markdown list/search/read/create tools.
@@ -216,3 +179,17 @@
 - **Fix:** the music panel's song info now refreshes every second. Before, it only updated after you pressed one of its buttons.
 - **Roaming.** A new setting (Settings > Behavior, "Jump onto windows, bars and icons") lets Bloop jump onto edges it finds on your screen: window tops, bars, buttons, icon rows. It walks along them, falls off the ends and drops down when a window moves away. By default it skips text and stands only on solid lines, bars, buttons and icons; "Stand on" lets it use text too. "How high it can go" keeps it near the bottom: the bottom sixth of the screen by default, up to anywhere. It looks at the screen only before a jump and every 4 seconds while standing on something; the screenshot stays in memory.
 - **Search past chats.** A search box in Settings > AI, under "Save chats", finds your saved chats as you type and shows the date, what you asked and what Bloop said.
+
+## 4.3.0
+- **Works in the background (Windows).** Bloop does computer tasks in one window without taking your mouse or keyboard, so you can keep working, even in front of that window. On by default; turn it off in Settings > Computer control. Ctrl/Alt/Win shortcuts still need the window in front, and dragging still borrows the mouse.
+- **Live view.** Once the AI has seen the screen, a fresh look follows every step. On Windows it also gets a numbered list of what can be clicked, and it can zoom in on small text. New settings for picture size and quality.
+- **Fewer confirmations.** The safety check now asks only about risky steps: deleting, spending, sending, settings, installs and private data. "Enter / submit: Ask every time" still always asks, and the check can use its own AI.
+- **Instant commands.** "Scroll down 3", "next tab", "undo" or "press ctrl+t" run at once, without the AI.
+- **More AI providers.** Cloudflare Workers AI, Cerebras, Fireworks AI, NVIDIA, Hugging Face and SambaNova.
+- **Reasoning effort for every provider,** including Off. Models that think in circles are stopped, and thinking has a limit per step in computer tasks (none on High).
+- **Lighter on tokens.** Bloop sends only the newest look at the screen and the tools a task needs, and a short note when nothing changed.
+- **Better at word and board games in the browser.** The AI reads the board as text, waits for a result to be fully revealed, and types whole words.
+- **More accurate clicks** with Gemma, Gemini and Qwen 3, which measure positions on a 0-1000 grid.
+- **You stay in charge.** Moving the mouse pauses Bloop when it is using it, a Stop button sits on the pet, and what you type while it works joins the task. Bloop stops by itself when its clicks lead nowhere, and the chat shows where each click went.
+- **Fix:** the chat no longer pulls you down while you scroll up to read.
+- **Fix:** token counts in /usage are no longer too high with servers that repeat a running total.
