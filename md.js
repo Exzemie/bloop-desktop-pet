@@ -143,6 +143,7 @@
     }
     el.textContent = '';
     el.appendChild(frag);
+    el.raw = text; // to put the chat away and draw it again later
   }
 
   const api = { parse, inline, render, copyText };

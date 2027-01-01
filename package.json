@@ -5,10 +5,12 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "pet": "cargo run --release --manifest-path rust/Cargo.toml",
+    "build:pet": "cd rust && cargo build --release",
     "test": "node --test",
     "check": "node scripts/check.js",
     "dist": "electron-builder",
-    "dist:win": "electron-builder --win",
+    "dist:win": "npm run build:pet && electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux"
   },
@@ -45,6 +47,8 @@
       "!dist/**",
       "!test/**",
       "!scripts/**",
+      "!rust/**",
+      "rust/bake/**",
       "!*.vbs",
       "!node_modules/onnxruntime-node/**",
       "!node_modules/onnxruntime-web/**",
@@ -52,11 +56,18 @@
       "!node_modules/@img/**"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "rust/target/release/bloop-pet.exe",
+          "to": "bloop-pet.exe"
+        }
+      ]
     },
     "nsis": {
       "oneClick": true,
-      "perMachine": false
+      "perMachine": false,
+      "include": "build/installer.nsh"
     },
     "mac": {
       "target": [
@@ -93,7 +104,6 @@
     "url": "https://github.com/Exzemie/bloop-desktop-pet/issues"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.8.0",
     "@huggingface/transformers": "^3.8.1"
   }
 }

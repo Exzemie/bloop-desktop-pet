@@ -153,6 +153,10 @@ module.exports = function createControl(deps) {
   let autoNote = ''; // appended to a tool result when the AI safety check approved it instead of the user
   let panicAt = 0;
   let lastClick = null; // { x, y } in screenshot pixels, until the next screenshot
+  // Windows, opened by the Rust pet: its program does the clicking, looking and pointer drawing (rust/src/hands.rs), instead
+  // of PowerShell and hidden browser windows. '' = the way below.
+  let helper = (PLATFORM === 'win32' && deps.helper) || '';
+  if (helper && pointer) pointer.drawnBy((o) => (helper ? inputShell.run('p', { B_J: JSON.stringify(o) }, 2000) : null));
   let shotDisplay = null; // id of the screen the last screenshot showed: the AI's x/y refer to it
   let lastExtra = ''; // what the page says in words: a game board, its on-screen keyboard
   let lastElements = []; // what the last screenshot listed as clickable: { n, type, name, x, y, w, h } in screenshot pixels
@@ -693,7 +697,8 @@ module.exports = function createControl(deps) {
       if (h) return h;
       const env = { ...process.env };
       for (const [k, v] of Object.entries(scripts)) env['BLOOP_S_' + k] = v;
-      const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', psEncode(HOST)], { windowsHide: true, env });
+      const child = helper ? spawn(helper, ['--hands'], { windowsHide: true })
+        : spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', psEncode(HOST)], { windowsHide: true, env });
       const me = { child, waits: new Map(), n: 0, buf: '' };
       const end = () => {
         children.delete(child);
@@ -712,7 +717,7 @@ module.exports = function createControl(deps) {
       });
       child.stdin.on('error', end);
       child.on('exit', end);
-      child.on('error', end);
+      child.on('error', () => { helper = ''; end(); }); // it could not start: PowerShell from now on
       children.add(child);
       h = me;
       return me;
@@ -745,6 +750,18 @@ module.exports = function createControl(deps) {
       return ps(script, env);
     }
     return r.err ? { err: new Error(r.err), stdout: r.out, stderr: r.err, code: 1 } : { err: null, stdout: r.out, stderr: '', code: 0 };
+  }
+
+  // Scripts too rare to keep in the PowerShell above; the Rust helper has them ready.
+  const psOnce = (key, script, env) => (helper ? psFast(key, script, env) : ps(script, env));
+  // A picture of the screen (or with o.check how much it changed). See capture-preload.js for what is in o.
+  const canGrab = () => !!(helper || deps.grabFrame);
+  async function grabFrame(displayId, o) {
+    if (!helper) return deps.grabFrame(displayId, o);
+    const { bounds: b } = screen.getAllDisplays().find((d) => d.id === displayId) || screen.getPrimaryDisplay();
+    const at = screen.dipToScreenPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+    const r = await lookShell.run('s', { B_X: Math.round(at.x), B_Y: Math.round(at.y), B_J: JSON.stringify(o) }, 5000);
+    return r && !r.err ? JSON.parse(r.out) : null;
   }
 
   // ------------------------------------------------------ background mode
@@ -870,7 +887,7 @@ module.exports = function createControl(deps) {
     }
     await throttle();
     let r;
-    if (PLATFORM === 'win32') r = await psFast('t', PS_TYPE, { B_SK: sendKeysEscape(text) });
+    if (PLATFORM === 'win32') r = await psFast('t', PS_TYPE, { B_SK: sendKeysEscape(text), B_TEXT: text });
     else if (PLATFORM === 'darwin') r = await run('osascript', ['-e', 'tell application "System Events" to keystroke (system attribute "B_TEXT")'], { env: { B_TEXT: text } });
     else {
       r = await run('xdotool', ['type', '--delay', '12', '--clearmodifiers', '--', text], { timeout: 60000 });
@@ -937,6 +954,7 @@ module.exports = function createControl(deps) {
   // The window Bloop works in, as Windows draws it even while other windows cover it.
   async function windowPicture(ui) {
     if (!ui.hwnd || ui.box.w < 40 || ui.box.h < 40) return null;
+    if (helper) return { hwnd: Number(ui.hwnd), ...ui.box }; // it draws the window in by itself
     const srcs = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: ui.box.w, height: ui.box.h }, fetchWindowIcons: false });
     const src = srcs.find((x) => String(x.id).split(':')[1] === String(ui.hwnd)); // ids look like "window:<hwnd>:0"
     if (!src || src.thumbnail.isEmpty()) return null;
@@ -955,12 +973,12 @@ module.exports = function createControl(deps) {
   // Waits for the screen to react to what Bloop just did, and says how much of the AI's view changed since its last
   // picture: 0 to 1, or null when there is no telling.
   async function changedSince(settle) {
-    if (!view || !deps.grabFrame) { if (settle) await sleep(350); return null; }
+    if (!view || !canGrab()) { if (settle) await sleep(350); return null; }
     const g = geom();
     const covered = bgActive() && view.ui && view.ui.covered;
     if (covered && settle) await sleep(450); // the stream shows the windows on top, so watching it says nothing
     const overlay = covered ? await windowPicture(view.ui).catch(() => null) : null;
-    const r = await deps.grabFrame(g.d.id, { w: g.w, h: g.h, ...pictureSize(view.region, g), pw: view.pw, ph: view.ph, region: view.region, settle: settle && !covered, check: true, overlay }).catch(() => null);
+    const r = await grabFrame(g.d.id, { w: g.w, h: g.h, ...pictureSize(view.region, g), pw: view.pw, ph: view.ph, region: view.region, settle: settle && !covered, check: true, overlay }).catch(() => null);
     if (!r && settle) await sleep(350); // no stream: a fixed pause instead
     return r ? r.changed : null;
   }
@@ -1007,8 +1025,8 @@ module.exports = function createControl(deps) {
     const overlay = ui && ui.covered && bgActive() ? await windowPicture(ui).catch(() => null) : null;
     const out = { w: pw, h: ph, part, light };
     // fast path: a frame from the screen stream a hidden window keeps open during a task, with the ring and the tags drawn in
-    if (deps.grabFrame) {
-      const s = await deps.grabFrame(d.id, { w, h, sw, sh, region, pw, ph, mark: mark && d.id === prev.id ? mark : null, tags, overlay }).catch(() => null);
+    if (canGrab()) {
+      const s = await grabFrame(d.id, { w, h, sw, sh, region, pw, ph, mark: mark && d.id === prev.id ? mark : null, tags, overlay }).catch(() => null);
       if (s && s.b64) return { ...out, ...s, tagged: tags.length > 0, overlaid: !!overlay };
     }
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: sw, height: sh } });
@@ -1034,7 +1052,7 @@ module.exports = function createControl(deps) {
   // ------------------------------------------------------------ system tools
   async function setVolume(a) {
     if (a.mute != null && a.level == null) {
-      if (PLATFORM === 'win32') { const r = await ps(PS_VOL, { B_SEQ: '173:1' }); return r.err ? fail(r, 'mute') : 'Toggled mute.'; }
+      if (PLATFORM === 'win32') { const r = await psOnce('v', PS_VOL, { B_SEQ: '173:1' }); return r.err ? fail(r, 'mute') : 'Toggled mute.'; }
       if (PLATFORM === 'darwin') { const r = await run('osascript', ['-e', 'set volume output muted ' + (a.mute ? 'true' : 'false')]); return r.err ? fail(r, 'mute') : (a.mute ? 'Muted.' : 'Unmuted.'); }
       let r = await run('pactl', ['set-sink-mute', '@DEFAULT_SINK@', a.mute ? '1' : '0']);
       if (r.missing) r = await run('amixer', ['sset', 'Master', a.mute ? 'mute' : 'unmute']);
@@ -1043,7 +1061,7 @@ module.exports = function createControl(deps) {
     const lvl = clampInt(a.level, 0, 100, NaN);
     if (!Number.isFinite(lvl)) return 'Error: give a volume level from 0 to 100.';
     if (PLATFORM === 'win32') {
-      const r = await ps(PS_VOL, { B_SEQ: '174:50,175:' + Math.round(lvl / 2) }); // 50 steps down, then up (2% per step)
+      const r = await psOnce('v', PS_VOL, { B_SEQ: '174:50,175:' + Math.round(lvl / 2) }); // 50 steps down, then up (2% per step)
       return r.err ? fail(r, 'volume') : 'Volume set to about ' + lvl + '%.';
     }
     if (PLATFORM === 'darwin') { const r = await run('osascript', ['-e', 'set volume output volume ' + lvl]); return r.err ? fail(r, 'volume') : 'Volume set to ' + lvl + '%.'; }
@@ -1085,7 +1103,7 @@ module.exports = function createControl(deps) {
   // ----------------------------------------------------------------- windows
   async function listWindows() {
     let r;
-    if (PLATFORM === 'win32') r = await ps(PS_WINDOWS);
+    if (PLATFORM === 'win32') r = await psOnce('w', PS_WINDOWS, {});
     else if (PLATFORM === 'darwin') r = await jxa("var out = []; Application('System Events').processes.whose({ backgroundOnly: false })().forEach(function (p) { var w = []; try { w = p.windows.name(); } catch (e) {} out.push(p.name() + (w.length ? ': ' + w.join(' | ') : '')); }); out.join(String.fromCharCode(10));");
     else { r = await run('xdotool', ['search', '--onlyvisible', '--name', '.+', 'getwindowname', '%@']); if (r.missing) return 'Error: listing windows on Linux needs xdotool (sudo apt install xdotool).'; }
     if (r.err) return fail(r, 'listing windows');
@@ -1103,7 +1121,7 @@ module.exports = function createControl(deps) {
       return 'Bloop now works in "' + String(name || title).slice(0, 200) + '" in the background: it stays where it is (behind other windows is fine) and the user keeps their mouse and keyboard. Take a screenshot to see it.';
     }
     let r;
-    if (PLATFORM === 'win32') r = await ps(PS_FOCUS, { B_T: title });
+    if (PLATFORM === 'win32') r = await psOnce('f', PS_FOCUS, { B_T: title });
     else if (PLATFORM === 'darwin') {
       r = await jxa(["ObjC.import('stdlib'); var t = ObjC.unwrap($.getenv('B_T')).toLowerCase(), hit = '';",
         "Application('System Events').processes.whose({ backgroundOnly: false })().some(function (p) { var w = []; try { w = p.windows.name(); } catch (e) {}",
@@ -1172,7 +1190,10 @@ module.exports = function createControl(deps) {
           if (r) return T(r);
         }
         const s = Number.isFinite(n) ? Math.max(0.1, Math.min(10, n)) : 1;
-        await sleep(s * 1000);
+        for (const started = Date.now(); Date.now() - started < s * 1000;) {
+          if (panicAt >= started || (ctx && ctx.signal && ctx.signal.aborted)) return T('Stopped by the user.');
+          await sleep(Math.min(200, started + s * 1000 - Date.now()));
+        }
         return T('Waited ' + s + ' s.');
       }
       activeTask = ctx && ctx.task ? ctx.task : null;

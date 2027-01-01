@@ -1,9 +1,23 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, Menu, shell, globalShortcut, Tray, nativeImage, powerMonitor, clipboard, desktopCapturer, session, dialog, safeStorage } = require('electron');
+const electron = require('electron');
+const { app, BrowserWindow, screen, Menu, shell, globalShortcut, Tray, nativeImage, powerMonitor, clipboard, desktopCapturer, session, safeStorage } = electron;
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const { spawn } = require('child_process');
+
+// The Rust pet asks for its pictures.
+if (process.argv.includes('--bake')) { require('./rust/bake/main'); return; }
+// Its chat runs this same file without Electron (rust/src/js.rs) and asks for a real web page when it needs one.
+if (process.argv.includes('--companion=helper')) { require('./helper'); return; }
+// The installed Windows app is the small Rust pet, which starts us again (--companion) for what it cannot do itself.
+// "Bloop.exe --classic" is Bloop without it, and also what you get if it cannot start.
+if (process.platform === 'win32' && app.isPackaged && !process.argv.some((a) => a === '--classic' || a.startsWith('--companion='))) {
+  const data = process.argv.find((a) => a.startsWith('--user-data-dir='));
+  const pet = spawn(path.join(process.resourcesPath, 'bloop-pet.exe'), data ? ['--data=' + data.slice(16)] : [], { detached: true, stdio: 'ignore', cwd: require('os').homedir() });
+  pet.on('error', () => { /* pid stays undefined */ });
+  if (pet.pid) { pet.unref(); app.exit(0); return; }
+}
 
 // ---------------------------------------------------------------------------
 // Config
@@ -31,6 +45,16 @@ const clampChat = (w, h) => {
 };
 const sizeFor = (m) => (m === 'chat' ? { ...chatSize } : compactSize());
 const catW = () => 130 * scale;
+
+// Started by the Rust pet (rust/) to show the chat, or something that is due: takes over in the same spot, and hands
+// back by leaving. The Rust pet reads the "bloop:" lines.
+const argOf = (n) => { const a = process.argv.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : ''; };
+const COMPANION = argOf('companion'); // '', 'chat', 'paint', 'due' or 'remarks'
+const PIPE = argOf('pipe'); // what is said while the Copilot key is held comes in here: the Rust pet watches the key and records
+const tellPet = (line) => { if (COMPANION) process.stdout.write(`bloop:${line}\n`); };
+// With --ui the Rust chat window shows the page, and the page runs right here without a browser (headless.js).
+const headless = COMPANION && argOf('ui') ? require('./headless')({ electron, tell: tellPet, uiPipe: argOf('ui') }) : null;
+const { ipcMain, dialog } = headless ? { ipcMain: headless.ipc, dialog: headless.dialog } : electron;
 
 let win = null;
 let tray = null;
@@ -100,6 +124,7 @@ function saveState(s) {
       lastBackup = Date.now();
     }
     writeJsonAtomic(p, s);
+    if (headless) tellPet('saved');
   } catch (e) { console.error('save failed', e); }
 }
 
@@ -151,11 +176,18 @@ function createWindow() {
   const saved = loadState();
   scale = clampScale((saved.settings || {}).scale);
   size = compactSize();
+  if (headless) {
+    win = headless.win;
+    try { headless.start(); } catch (e) { console.error('page:', e.stack); app.exit(1); } // not an error box behind everything
+    return;
+  }
   const wa = screen.getPrimaryDisplay().workArea;
+  const [atX, atBottom] = argOf('at').split(',').map(Number);
+  const placed = COMPANION && Number.isFinite(atX) && Number.isFinite(atBottom);
   win = new BrowserWindow({
     width: size.w, height: size.h,
-    x: wa.x + Math.round(wa.width * 0.6),
-    y: wa.y + wa.height - size.h,
+    x: placed ? Math.round(atX - size.w / 2) : wa.x + Math.round(wa.width * 0.6),
+    y: placed ? Math.round(atBottom - size.h) : wa.y + wa.height - size.h,
     transparent: true, frame: false, hasShadow: false,
     alwaysOnTop: true, skipTaskbar: true,
     resizable: false, maximizable: false, fullscreenable: false,
@@ -163,6 +195,7 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
+      additionalArguments: COMPANION ? ['--companion=' + COMPANION] : [],
     },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
@@ -187,7 +220,7 @@ function createWindow() {
   ipcMain.on('music:wake', () => { if (win && !win.isDestroyed()) win.webContents.executeJavaScript('startMusic()', true).catch(() => {}); });
   win.webContents.once('did-finish-load', () => {
     // Listening to music needs a "user gesture"; executeJavaScript(…, true) supplies one.
-    if (saved.settings && saved.settings.listen) {
+    if (saved.settings && saved.settings.listen && !COMPANION) { // the Rust pet listens itself
       setTimeout(() => win && !win.isDestroyed() && win.webContents.executeJavaScript('startMusic()', true).catch(() => {}), 2500);
     }
   });
@@ -327,6 +360,35 @@ ipcMain.handle('win:cursor', () => {
   return { x: p.x, y: p.y, bounds: win.getBounds() };
 });
 
+ipcMain.on('companion:ready', () => { tellPet('ready'); if (PIPE) hearPet(); });
+// Messages from rust/src/talk.rs: a line ("down", "note <text>" or "audio <bytes>"), and after "audio" that many bytes of
+// 16 kHz float samples.
+function hearPet() {
+  let buf = Buffer.alloc(0);
+  const send = (ev) => { if (win && !win.isDestroyed()) win.webContents.send('talk:event', ev); };
+  const pipe = require('net').connect(PIPE);
+  pipe.on('error', () => { /* the pet closed it */ });
+  pipe.on('data', (d) => {
+    buf = Buffer.concat([buf, d]);
+    for (let nl; (nl = buf.indexOf(10)) >= 0;) {
+      const [, type, rest] = /^(\w+) ?(.*)$/.exec(buf.toString('utf8', 0, nl)) || [];
+      const size = type === 'audio' ? Number(rest) : 0;
+      if (buf.length < nl + 1 + size) return; // the rest is still on its way
+      if (type === 'audio') send({ type, audio: new Float32Array(new Uint8Array(buf.subarray(nl + 1, nl + 1 + size)).buffer) });
+      else if (type) send({ type, text: rest, recording: true });
+      buf = buf.subarray(nl + 1 + size);
+    }
+  });
+}
+ipcMain.on('companion:paint', () => tellPet('paint')); // painting the pet needs the real page
+ipcMain.on('companion:done', () => {
+  if (!COMPANION || !win) return;
+  const b = win.getBounds();
+  if (headless) tellPet('bye'); else tellPet(`at ${b.x + b.width / 2} ${b.y + b.height}`);
+  win.hide();
+  app.quit();
+});
+
 ipcMain.on('win:dragStart', (_e, sx, sy) => {
   stopFall();
   stopHop();
@@ -420,7 +482,9 @@ ipcMain.on('media:cmd', (_e, action, value) => media.cmd(String(action), value))
 ipcMain.on('win:alwaysOnTop', (_e, v) => { topWanted = !!v; if (win) win.setAlwaysOnTop(!!v, 'screen-saver'); if (v) keepOnTop(); buildTrayMenu(); });
 ipcMain.on('win:front', () => bringToFront());
 // ---- updates (/update): see updater.js
-const updater = require('./updater')({ app, shell, dialog, getWin: () => win, send: (ch, p) => { if (win && !win.isDestroyed()) win.webContents.send(ch, p); } });
+const updater = require('./updater')({ app, shell, dialog, getWin: () => win, send: (ch, p) => { if (win && !win.isDestroyed()) win.webContents.send(ch, p); },
+  // for the Rust pet, leaving is enough: it starts the new version with the next chat
+  restart: () => { if (COMPANION) tellPet('bye'); else app.relaunch(); app.exit(0); } });
 ipcMain.handle('update:check', () => updater.check());
 ipcMain.handle('update:apply', () => updater.apply());
 ipcMain.handle('app:version', () => ({ version: app.getVersion(), packaged: app.isPackaged, configured: updater.configured, repo: updater.repo }));
@@ -543,6 +607,7 @@ function stopInput() {
   inputOn = false;
 }
 ipcMain.handle('input:enable', (_e, on) => {
+  if (headless) return { ok: true }; // the Rust pet notices typing itself
   if (on) return startInput();
   stopInput();
   return { ok: true };
@@ -551,6 +616,7 @@ ipcMain.handle('input:enable', (_e, on) => {
 // Hold the Copilot key to talk (Windows, see talk.js). Off until turned on in Settings.
 const talk = require('./talk')({ onEvent: (ev) => { if (win && !win.isDestroyed()) win.webContents.send('talk:event', ev); } });
 ipcMain.handle('talk:enable', (_e, on) => {
+  if (PIPE) { tellPet('talk ' + (on ? 'on' : 'off')); return { ok: true }; }
   if (on) return talk.start();
   talk.stop();
   return { ok: true };
@@ -563,7 +629,7 @@ ipcMain.handle('talk:enable', (_e, on) => {
 // Follows Claude Code on its own by watching its session files (see agentwatch.js). Off until turned on in Settings.
 const agentWatch = require('./agentwatch')({ send: (s) => { if (win && !win.isDestroyed()) win.webContents.send('agent:status', s, 'claude'); } });
 ipcMain.handle('agent:watch', (_e, on) => {
-  if (on) agentWatch.start(); else agentWatch.stop();
+  if (on && !headless) agentWatch.start(); else agentWatch.stop(); // the Rust pet follows it itself
   return { ok: true, found: agentWatch.exists() };
 });
 
@@ -1222,7 +1288,7 @@ function stopEverything() {
 }
 
 const control = require('./control')({
-  dialog, screen, desktopCapturer, shell, clipboard, ollamaUrl: providers.ollamaBase(), modelCaps: (m) => modelCaps(m), grabFrame,
+  dialog, screen, desktopCapturer, shell, clipboard, ollamaUrl: providers.ollamaBase(), modelCaps: (m) => modelCaps(m), grabFrame, helper: argOf('helper'),
   getWin: () => win, loadIntegrations, saveIntegrations, review: reviewAction,
   // The Stop badge goes on the pet when it is on screen (true); otherwise control shows a bar at the top of the screen.
   showStop: (on) => {
@@ -1377,23 +1443,26 @@ app.whenReady().then(() => {
   };
   setTimeout(dailyCheck, 25000);
   setInterval(dailyCheck, 24 * 3600 * 1000);
-  const ses = session.defaultSession;
-  // Only what Bloop needs: audio analysis (if you turn it on) and notifications.
-  const allowed = ['media', 'notifications', 'display-capture'];
-  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(allowed.includes(permission)));
-  ses.setPermissionCheckHandler((_wc, permission) => allowed.includes(permission));
-  // "Listen to music": system audio loopback. The screen video track is stopped at once and never used.
-  ses.setDisplayMediaRequestHandler(async (_req, callback) => {
-    try {
-      const sources = await desktopCapturer.getSources({ types: ['screen'] });
-      callback({ video: sources[0], audio: 'loopback' });
-    } catch { callback(null); }
-  });
+  const guard = (ses) => {
+    // Only what Bloop needs: audio analysis (if you turn it on) and notifications.
+    const allowed = ['media', 'notifications', 'display-capture'];
+    ses.setPermissionRequestHandler((_wc, permission, cb) => cb(allowed.includes(permission)));
+    ses.setPermissionCheckHandler((_wc, permission) => allowed.includes(permission));
+    // "Listen to music": system audio loopback. The screen video track is stopped at once and never used.
+    ses.setDisplayMediaRequestHandler(async (_req, callback) => {
+      try {
+        const sources = await desktopCapturer.getSources({ types: ['screen'] });
+        callback({ video: sources[0], audio: 'loopback' });
+      } catch { callback(null); }
+    });
+  };
+  // Without a browser there may never be a page, and asking for the session already starts a spare process for one (14 MB).
+  if (headless) app.once('session-created', guard); else guard(session.defaultSession);
 
   setTimeout(createWindow, process.platform === 'linux' ? 300 : 0);
-  setTimeout(createTray, 600);
-  startAgentServer();
-  globalShortcut.register('CommandOrControl+Shift+P', () => {
+  if (!headless) setTimeout(createTray, 600);
+  if (!COMPANION) startAgentServer(); // else the Rust pet has it
+  if (!headless) globalShortcut.register('CommandOrControl+Shift+P', () => {
     if (win) win.webContents.send('menu:action', 'chat');
   });
   globalShortcut.register('CommandOrControl+Shift+B', bringToFront);
@@ -1404,5 +1473,5 @@ app.whenReady().then(() => {
   }, 5000);
 });
 app.on('second-instance', () => showWin());
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { if (!headless) app.quit(); }); // without a browser, only a page Bloop read for the user has closed
 app.on('will-quit', () => { mcp.stopAll(); globalShortcut.unregisterAll(); stopInput(); talk.stop(); agentWatch.stop(); try { media.stop(); } catch { /* ignore */ } });

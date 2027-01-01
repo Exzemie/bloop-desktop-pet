@@ -214,8 +214,12 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
       if (!r.ok) throw new ProviderError('bad status', r.status);
       ids = ((await r.json()).models || []).map((m) => m.name);
     } else if (p.kind === 'anthropic') {
-      const client = await anthropicClient(p);
-      for await (const m of client.models.list({ limit: 100 })) { ids.push(m.id); if (ids.length >= 200) break; }
+      for (let after = ''; ids.length < 200;) {
+        const j = await (await claude(p, '/v1/models?limit=100' + after, null, [], AbortSignal.timeout(12000))).json();
+        for (const m of j.data || []) ids.push(m.id);
+        if (!j.has_more || !j.last_id) break;
+        after = '&after_id=' + encodeURIComponent(j.last_id);
+      }
     } else if (p.id === 'cloudflare') {
       if (!baseOf(p)) throw new ProviderError('Enter your Cloudflare Account ID in Settings first.');
       const key = await getKey(p.id);
@@ -554,15 +558,36 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     }
   }
 
-  // ---- Anthropic Claude, through the official SDK
-  let Anthropic = null;
-  async function anthropicClient(p) {
-    if (!Anthropic) { const m = require('@anthropic-ai/sdk'); Anthropic = m.default || m; }
-    return new Anthropic({ apiKey: await getKey(p.id), baseURL: baseOf(p), maxRetries: 2, timeout: 10 * 60 * 1000 });
+  // ---- Anthropic Claude. Plain web requests and not the official SDK: that needs Node, and the Windows program runs this file without it.
+  async function claude(p, path, body, betas, signal) {
+    const key = await getKey(p.id);
+    const quit = () => { if (signal && signal.aborted) throw signal.reason || new Error('stopped'); };
+    for (let left = 2; ; left--) {
+      let res = null, err;
+      try {
+        res = await fetch(baseOf(p) + path, { method: body ? 'POST' : 'GET', signal, body: body ? JSON.stringify(body) : undefined,
+          headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21', ...(betas.length ? { 'anthropic-beta': betas.join(',') } : {}) } });
+        if (res.ok) return res;
+      } catch (e) { quit(); err = e; }
+      const say = res && res.headers.get('x-should-retry');
+      if (left && (!res || say === 'true' || (say !== 'false' && ([408, 409, 429].includes(res.status) || res.status >= 500)))) {
+        const asked = res ? parseFloat(res.headers.get('retry-after')) : NaN; // seconds
+        if (!(asked > 60)) { // a longer wait is for the user to decide
+          if (res) await res.body.cancel().catch(() => {});
+          await new Promise((r) => setTimeout(r, asked >= 0 ? asked * 1000 : 500 * 2 ** (2 - left)));
+          quit();
+          continue;
+        }
+      }
+      if (!res) throw err;
+      const text = await res.text().catch(() => '');
+      let msg = text;
+      try { msg = JSON.parse(text).error.message || text; } catch { /* plain text */ }
+      throw Object.assign(new Error(msg || 'HTTP ' + res.status), { status: res.status });
+    }
   }
   async function* anthropicStream(p, { model, messages, tools, wantThink, signal }) {
     const c = load();
-    const client = await anthropicClient(p);
     const { system, messages: msgs } = toAnthropic(messages);
     if (!msgs.length) throw new ProviderError('There is nothing to send yet.');
     // Plain chat (no tools) needs little thinking, and output tokens cost the most. The user's own effort setting wins.
@@ -570,7 +595,7 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
     const opts = { thinking: true, effort: !!effort, fallbacks: CLAUDE_FALLBACK.test(model), cache: true, eager: true };
     for (let attempt = 0; attempt < 6; attempt++) {
       const betas = [];
-      const params = { model, max_tokens: 32000, messages: msgs };
+      const params = { model, max_tokens: 32000, messages: msgs, stream: true };
       if (system) params.system = system;
       if (opts.cache) params.cache_control = { type: 'ephemeral' };
       if (opts.thinking) {
@@ -585,40 +610,49 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
         params.tools = tools.map((t) => ({ name: t.function.name, description: t.function.description || '', input_schema: t.function.parameters || { type: 'object', properties: {} },
           ...(opts.eager ? { eager_input_streaming: true } : {}) }));
       }
-      if (betas.length) params.betas = betas;
       const started = { any: false };
       const json = {}; // tool_use block index -> streamed JSON text
       try {
-        const stream = client.beta.messages.stream(params, { signal });
-        let inTok = 0, outTok = 0, cachedTok = 0;
-        for await (const ev of stream) {
-          if (ev.type === 'message_start') {
+        const res = await claude(p, '/v1/messages', params, betas, signal);
+        let inTok = 0, outTok = 0, cachedTok = 0, stop = null, whole = false;
+        const raw = []; // the answer's blocks, put together exactly as Claude sent them: they go back with the next request
+        for await (const line of sseLines(res, signal)) {
+          if (!line.startsWith('data:')) continue;
+          let ev;
+          try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+          const b = raw[ev.index];
+          if (ev.type === 'error') throw new ProviderError(friendly(p, 0, (ev.error && ev.error.message) || 'the answer broke off'));
+          else if (ev.type === 'message_start') {
             const u = ev.message.usage || {};
             inTok = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
             cachedTok = u.cache_read_input_tokens || 0;
-          } else if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') {
-            json[ev.index] = '';
-          } else if (ev.type === 'content_block_delta') {
+          } else if (ev.type === 'content_block_start') {
+            raw[ev.index] = ev.content_block;
+            if (ev.content_block.type === 'tool_use') json[ev.index] = '';
+          } else if (ev.type === 'content_block_delta' && b) {
             const d = ev.delta;
-            if (d.type === 'text_delta' && d.text) { started.any = true; yield { message: { content: d.text } }; }
-            else if (d.type === 'thinking_delta' && d.thinking && wantThink) { started.any = true; yield { message: { thinking: d.thinking } }; }
+            if (d.type === 'text_delta' && d.text) { b.text = (b.text || '') + d.text; started.any = true; yield { message: { content: d.text } }; }
+            else if (d.type === 'thinking_delta') { b.thinking = (b.thinking || '') + d.thinking; if (d.thinking && wantThink) { started.any = true; yield { message: { thinking: d.thinking } }; } }
+            else if (d.type === 'signature_delta') b.signature = d.signature;
             else if (d.type === 'input_json_delta') json[ev.index] = (json[ev.index] || '') + (d.partial_json || '');
           } else if (ev.type === 'message_delta') {
+            if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
             if (ev.usage && ev.usage.output_tokens != null) outTok = ev.usage.output_tokens;
-          }
+          } else if (ev.type === 'message_stop') whole = true;
         }
-        const final = await stream.finalMessage();
+        if (signal && signal.aborted) throw signal.reason || new Error('stopped');
+        if (!whole) throw new Error('the answer broke off');
         record(p.id, inTok, outTok, 1, cachedTok);
-        const raw = final.content;
         const uses = [];
         raw.forEach((b, i) => {
           if (b.type !== 'tool_use') return;
           // validate the streamed input ourselves: a cut-off or invalid input is reported back, never run
-          let a = b.input; let invalid = final.stop_reason === 'max_tokens';
-          if (json[i] != null) { try { a = json[i] ? JSON.parse(json[i]) : {}; } catch { invalid = true; } }
-          uses.push({ id: b.id, function: { name: b.name, arguments: a && typeof a === 'object' ? a : {} }, ...(invalid ? { invalid: true } : {}) });
+          let a = b.input; let invalid = stop === 'max_tokens';
+          if (json[i]) { try { a = JSON.parse(json[i]); } catch { invalid = true; } }
+          b.input = a && typeof a === 'object' ? a : {};
+          uses.push({ id: b.id, function: { name: b.name, arguments: b.input }, ...(invalid ? { invalid: true } : {}) });
         });
-        if (final.stop_reason === 'refusal' && !uses.length) {
+        if (stop === 'refusal' && !uses.length) {
           yield { message: { content: (started.any ? '\n\n' : '') + '(Claude declined to help with this one.)' } };
         }
         if (uses.length) yield { message: { content: '', tool_calls: uses, _raw: raw } };
@@ -626,8 +660,9 @@ module.exports = function createProviders({ app, safeStorage, writeJsonAtomic })
         return;
       } catch (e) {
         if (signal && signal.aborted) throw e;
+        if (e instanceof ProviderError) throw e;
         const status = e && e.status;
-        const msg = String((e && e.error && e.error.error && e.error.error.message) || (e && e.message) || e);
+        const msg = String((e && e.message) || e);
         // Older Claude models or a proxy may not know a newer option: drop it and try again.
         if (status === 400 && !started.any) {
           if (opts.fallbacks && /fallback/i.test(msg)) { opts.fallbacks = false; continue; }

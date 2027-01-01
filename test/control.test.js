@@ -288,3 +288,11 @@ test('an on-screen keyboard is not offered as buttons, and a board of tiles is r
   assert.equal(boardText(pics.slice(0, 6)), '', 'a few pictures are not a board');
   assert.ok(PS_ELEMENTS.includes('$C::Image'));
 });
+
+test('Stop ends a wait at once', async () => {
+  const { c } = looking();
+  const t = Date.now();
+  setTimeout(() => c.panic(), 100);
+  assert.match((await c.runTool('wait', { seconds: 5 }, { model: 'gpt-5' })).text, /^Stopped by the user/);
+  assert.ok(Date.now() - t < 1000);
+});

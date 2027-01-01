@@ -226,7 +226,7 @@ four characters), and only ever sent to that provider. **Remove key** deletes it
   several requests while Bloop uses tools.
 * `/usage` shows today's requests and tokens per provider.
 
-With Claude, Bloop uses Anthropic's official SDK, lets Claude decide how much to think, and turns on Anthropic's
+With Claude, Bloop lets Claude decide how much to think, and turns on Anthropic's
 automatic fallback to another Claude model if one declines a request. Claude ignores Creativity and Max reply length.
 
 ## Commands
@@ -542,7 +542,7 @@ Bloop also mentions a new version once (Settings > Check for updates daily).
 |`agent.js`|The chat loop: picks the tools, runs what the AI asks for, repeats until it answers (tested without Electron)|
 |`perches.js`|Finds edges to stand on in a screenshot, for roaming|
 |`memory.js` `schedule.js` `mcp.js`|Long-term memory, skills and past chats; scheduled tasks; the MCP client|
-|`providers.js`|Every AI brain (Ollama, LM Studio, Claude via the Anthropic SDK, OpenAI-compatible clouds), API keys, usage|
+|`providers.js`|Every AI brain (Ollama, LM Studio, Claude, OpenAI-compatible clouds), API keys, usage|
 |`control.js`|Computer control and its permission checks|
 |`renderer.js`|Behavior, chat, commands, settings, music, care|
 |`cat.js` `smooth.js` `fx.js`|The looks: every pet is drawn from small grids of dots or as vector line art|

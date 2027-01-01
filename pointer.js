@@ -37,6 +37,7 @@ function art(name, color) {
   const c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#d71921';
   return {
     html: `<svg width="${L.w}" height="${L.h}" viewBox="0 0 ${L.w} ${L.h}" style="left:${-L.x}px;top:${-L.y}px">${L.svg(c)}</svg>`,
+    svg: L.svg(c), x: L.x, y: L.y, w: L.w, h: L.h,
     tagX: L.w - L.x - 4, tagY: L.h - L.y - 4, color: c,
   };
 }
@@ -96,8 +97,10 @@ function createPointer({ getStyle, onStop }) {
   let at = null; // last spot, in DIPs
   let note = ''; // what Bloop says it is doing; the tag shows it until the pointer hides
   let stopWin = null;
+  let native = null, drawn = false; // the Rust helper draws the pointer (control.js); and whether it is showing
 
   function ensure() {
+    if (native) return null;
     if (win && !win.isDestroyed()) return ready;
     const b = screen.getPrimaryDisplay().bounds; // moved to another screen by place() when Bloop works there
     win = new BrowserWindow({
@@ -115,6 +118,8 @@ function createPointer({ getStyle, onStop }) {
   }
 
   const js = (code) => (win && !win.isDestroyed() ? win.webContents.executeJavaScript(code).catch(() => {}) : Promise.resolve());
+  // op: 'ring', 'mark' or 'hide', all functions in PAGE
+  const effect = (op) => { if (!native) js(op + '()'); else if (drawn) native({ op }); if (op === 'hide') drawn = false; };
   const glide = (s) => SPEEDS[s.speed] || GLIDE_MS;
   // The overlay covers one screen at a time: the one the point is on.
   function place(p) {
@@ -124,6 +129,11 @@ function createPointer({ getStyle, onStop }) {
     return b;
   }
   const draw = (s, p, act, text) => {
+    if (native) {
+      const { svg, color, x, y, w, h, tagX, tagY } = art(s.look, s.color), at = screen.dipToScreenPoint(p);
+      drawn = true;
+      return native({ op: 'draw', x: at.x, y: at.y, act, ms: glide(s), look: { svg, color, x, y, w, h, tagX, tagY, text: String(text || 'Bloop').slice(0, 120), k: screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) }).scaleFactor } });
+    }
     const b = place(p);
     return js('unmark();label(' + JSON.stringify(String(text || '').slice(0, 120)) + ');look(' + JSON.stringify(art(s.look, s.color)) + ');go(' + Math.round(p.x - b.x) + ',' + Math.round(p.y - b.y) + ',' + JSON.stringify(String(act || '')) + ',' + glide(s) + ')');
   };
@@ -135,14 +145,14 @@ function createPointer({ getStyle, onStop }) {
       if (s.look === 'none') return;
       await ensure();
       clearTimeout(hideTimer);
-      win.setAlwaysOnTop(true, 'screen-saver', 2);
+      if (win) win.setAlwaysOnTop(true, 'screen-saver', 2);
       at = dip;
       await draw(s, dip, act, text || note);
       await new Promise((r) => setTimeout(r, glide(s)));
     } catch { /* the pointer is decoration: never block the real action */ }
   }
-  function click() { js('ring()'); }
-  function mark() { js('mark()'); } // a pulsing circle around the spot, until the pointer hides
+  function click() { effect('ring'); }
+  function mark() { effect('mark'); } // a pulsing circle around the spot, until the pointer hides
   // Show a message on the tag without moving (at the last spot, or low in the middle if the pointer was never shown).
   async function say(text) {
     try {
@@ -159,8 +169,8 @@ function createPointer({ getStyle, onStop }) {
     note = String(text || '').trim().slice(0, 90);
     if (note) { say(note); idle(8000); }
   }
-  function idle(ms) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { note = ''; js('hide()'); }, ms || HIDE_AFTER_MS); }
-  function hide() { clearTimeout(hideTimer); note = ''; js('hide()'); }
+  function idle(ms) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { note = ''; effect('hide'); }, ms || HIDE_AFTER_MS); }
+  function hide() { clearTimeout(hideTimer); note = ''; effect('hide'); }
 
   // The Stop button: a small clickable bar at the top middle of the screen while Bloop works. It is left out of
   // screenshots, and steps aside (see clearOf) when Bloop's own click would land on it.
@@ -192,7 +202,7 @@ function createPointer({ getStyle, onStop }) {
     return () => { if (!w.isDestroyed() && stopWin === w) w.showInactive(); };
   }
 
-  return { moveTo, click, mark, say, narrate, idle, hide, stopButton, clearOf };
+  return { drawnBy: (f) => { native = f; }, moveTo, click, mark, say, narrate, idle, hide, stopButton, clearOf };
 }
 
 module.exports = createPointer;

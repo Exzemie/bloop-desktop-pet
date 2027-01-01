@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('pet', {
   onAgentStatus: (cb) => ipcRenderer.on('agent:status', (_e, s, agent) => cb(s, agent)),
   agentWatch: (on) => ipcRenderer.invoke('agent:watch', on),
   platform: process.platform,
+  companion: (process.argv.find((a) => a.startsWith('--companion=')) || '').slice(12), // 'chat', 'paint', 'due' or 'remarks' when the Rust pet started us
+  handover: (what) => ipcRenderer.send('companion:' + what),
   talk: {
     enable: (on) => ipcRenderer.invoke('talk:enable', on),
     onEvent: (cb) => ipcRenderer.on('talk:event', (_e, ev) => cb(ev)),

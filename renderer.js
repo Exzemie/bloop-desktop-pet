@@ -720,8 +720,8 @@ async function sendToAI(userText) {
     scrollDown();
   };
   // Replies are drawn through md.js (code blocks, inline code, bold), at most once per frame.
-  let drawQueued = false;
-  const draw = () => { drawQueued = false; window.MD.render(el, acc); scrollDown(); };
+  let drawQueued = false, over = false;
+  const draw = () => { drawQueued = false; if (over) return; window.MD.render(el, acc); scrollDown(); }; // a late one would replace the finished reply and its buttons
   lastUserText = userText;
   const reqMsgs = [{ role: 'system', content: buildSystem(wantsFullPrompt(userText)) }, ...history];
   const onTok = (t) => {
@@ -751,6 +751,7 @@ async function sendToAI(userText) {
     res = await again.done;
   }
   clearTimeout(slowHint);
+  over = true;
   steerReq = 0; steerTurn = null;
 
   busy = false;
@@ -2647,10 +2648,11 @@ window.pet.talk.onEvent(async (ev) => {
   if (ev.type === 'down') {
     if (!chatOpen) openChat();
     talkHint('Listening… let go of the Copilot key to send');
-    startRecording();
+    if (!ev.recording) startRecording(); // the Rust pet records by itself
     sttWorker(); // loads the model while you talk, if it was freed
-  } else if (ev.type === 'up') {
-    const audio = await stopRecording();
+  } else if (ev.type === 'note') talkHint(ev.text, 6000);
+  else if (ev.type === 'up' || ev.type === 'audio') {
+    const audio = ev.audio || await stopRecording();
     if (!audio || audio.length < 16000 * 0.4) { talkHint("Too short. Hold the Copilot key while you talk.", 4000); return; }
     talkHint('Writing down what you said…');
     sttWorker().postMessage({ type: 'transcribe', model: voiceModel(), audio }, [audio.buffer]);
@@ -3315,6 +3317,19 @@ async function tellSomething() {
   say(pick(LOCAL_LINES));
 }
 
+// The Rust pet asks for several at once and says them over the next hour, so the AI and we have to start only now and then.
+async function makeRemarks() {
+  await refreshStatus();
+  if (!appState.settings.aiThoughts || !chatterAllowed()) return [];
+  let out = '';
+  const { done } = aiRequest([
+    { role: 'system', content: 'You are Bloop, a small friendly desktop companion. Write exactly 8 lines. Each line is ONE short thing to say by itself (max 18 words). No numbering, no quotes, no markdown, no emojis.' },
+    { role: 'user', content: 'Say, one per line: ' + FLAVORS.map((f) => [Math.random(), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]).join('; ') + '.' },
+  ], (t) => { out += t; }, null, sideJob());
+  if (!(await done).ok) return [];
+  return out.split('\n').map((l) => l.trim().replace(/^(\d+[.)]|[-*•])\s*/, '').replace(/^["'“]|["'”]$/g, '')).filter((l) => l.length > 2 && l.length < 200).slice(0, 8);
+}
+
 function scheduleRemark() {
   setTimeout(async () => {
     try {
@@ -3511,6 +3526,48 @@ const ACC_LINES = { party: 'Party time.', crown: 'Bow before me.', wizard: 'I am
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
+// We leave every time the chat closes, so the conversation is put away for the next opening (not when saving chats is off).
+const CHAT_KEEP_MS = 12 * 3600 * 1000;
+function putChatAway() {
+  localStorage.removeItem('openChat');
+  if (appState.settings.aiSaveChats === false || !history.length) return;
+  // each message as [classes, text, was it drawn by md.js]
+  const list = [...msgs.children].filter((m) => !m.classList.contains('ask')).map((m) => [m.className, m.raw === undefined ? m.textContent : m.raw, m.raw !== undefined]);
+  try { localStorage.setItem('openChat', JSON.stringify({ at: Date.now(), history, chatSummary, list })); } catch { /* too big to keep */ }
+}
+function takeChatBack() {
+  try {
+    const c = JSON.parse(localStorage.getItem('openChat'));
+    localStorage.removeItem('openChat');
+    if (!c || Date.now() - c.at > CHAT_KEEP_MS || !Array.isArray(c.history) || !Array.isArray(c.list)) return;
+    history = c.history;
+    chatSummary = c.chatSummary || '';
+    for (const [cls, text, drawn] of c.list) { const el = addMsg('', drawn ? '' : text); el.className = cls; if (drawn) window.MD.render(el, text); }
+  } catch { /* nothing usable */ }
+}
+
+// The Rust pet opened us: show the chat at once, and give the screen back when nothing here needs it any more.
+function watchCompanion() {
+  const chat = !['due', 'remarks'].includes(window.pet.companion);
+  let making = window.pet.companion === 'remarks';
+  if (making) Promise.race([makeRemarks(), new Promise((ok) => setTimeout(ok, 60000, []))]).catch(() => []).then((list) => { window.gotRemarks(list); making = false; });
+  takeChatBack();
+  if (chat) openChat();
+  if (window.pet.companion === 'paint') openPainter();
+  scrollDown(true);
+  requestAnimationFrame(() => requestAnimationFrame(() => window.pet.handover('ready'))); // drawn, so the Rust pet can step aside
+  let lastUse = Date.now();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (making || chatOpen || busy || dragging || pomo || !bubble.classList.contains('hidden')) { lastUse = now; return; }
+    // something due may take a while to show: scheduled tasks are only looked at every 30 seconds
+    if (now - lastUse < (window.pet.companion === 'due' ? 40000 : 400)) return;
+    clearInterval(timer);
+    putChatAway();
+    window.pet.handover('done');
+  }, 200);
+}
+
 (async function boot() {
   try {
     const saved = await window.pet.state.load();
@@ -3556,10 +3613,11 @@ const ACC_LINES = { party: 'Party time.', crown: 'Bow before me.', wizard: 'I am
   if (appState.settings.copilotTalk) setCopilotTalk(true, false); // the model loads on the first press, not at startup
   syncRoam();
   if (appState.settings.peek) window.pet.peek(true, peekSide());
+  if (window.pet.companion) watchCompanion();
   const st = await refreshStatus();
   setInterval(refreshStatus, 30000);
   setInterval(tick, 1000);
-  enter('happy', 1700);
+  if (!window.pet.companion) enter('happy', 1700);
   if (!appState.seenInputHint) {
     setTimeout(() => {
       appState.seenInputHint = true;
@@ -3572,7 +3630,7 @@ const ACC_LINES = { party: 'Party time.', crown: 'Bow before me.', wizard: 'I am
       appState.seenWelcome = true;
       save();
       say(st.ready ? "Hi. I'm Bloop. Make yourself at home." : "Hi. I'm Bloop. Make yourself at home. Click me and I'll show you how to wake my AI brain.", 7000);
-    } else {
+    } else if (!window.pet.companion) {
       const open = appState.todos.filter((t) => !t.done).length;
       say(open ? `Welcome back${appState.name ? ', ' + appState.name : ''}. ${open} thing${open > 1 ? 's' : ''} on your to-do list.` : `Welcome back${appState.name ? ', ' + appState.name : ''}.`, 5000);
     }

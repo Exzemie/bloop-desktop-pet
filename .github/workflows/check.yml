@@ -14,3 +14,10 @@ jobs:
         run: npm run check
       - name: Unit tests
         run: npm test
+  pet:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and build the Rust pet
+        run: cargo test && cargo build --release
+        working-directory: rust

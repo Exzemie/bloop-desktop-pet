@@ -16,6 +16,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm install
+      # Windows only: the pet itself (rust/), which electron-builder packs next to the app
+      - run: npm run build:pet
+        if: runner.os == 'Windows'
       - run: npx electron-builder --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

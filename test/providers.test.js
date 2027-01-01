@@ -108,6 +108,31 @@ test('Anthropic: thinking + tool use, raw blocks replayed unchanged with the too
   } finally { srv.close(); }
 });
 
+test('Anthropic: tries again when the server is busy, and says so when an answer breaks off', async () => {
+  const http = require('node:http');
+  let n = 0;
+  const ev = (o) => 'data: ' + JSON.stringify(o) + '\n\n';
+  const srv = http.createServer((req, res) => {
+    n++;
+    if (n === 1) { res.writeHead(529, { 'retry-after': '0' }); return res.end('{"type":"error","error":{"message":"Overloaded"}}'); }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(ev({ type: 'message_start', message: { usage: {} } }) + ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }) + ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'hi' } }));
+    res.end(n === 2 ? ev({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }) + ev({ type: 'message_stop' }) : '');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const { P } = makeProviders();
+    P.setConfig({ provider: 'anthropic', base: { anthropic: 'http://127.0.0.1:' + srv.address().port } });
+    P.load().keys.anthropic = { data: Buffer.from('k').toString('base64') };
+    const ask = () => collect(P.stream({ model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'x' }], tools: null }));
+    const a = await ask();
+    assert.equal(a.text, 'hi');
+    assert.deepEqual(a.raw, [{ type: 'text', text: 'hi' }]);
+    await assert.rejects(ask(), /broke off/);
+    assert.equal(n, 3);
+  } finally { srv.close(); }
+});
+
 test('a rejected key is not kept, and the error says what to do', async () => {
   const { srv, url } = await fakeServer();
   try {

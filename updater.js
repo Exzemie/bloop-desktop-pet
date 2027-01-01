@@ -21,7 +21,7 @@ function newer(a, b) { // is version a newer than b?
   return false;
 }
 
-module.exports = function createUpdater({ app, shell, dialog, getWin, send }) {
+module.exports = function createUpdater({ app, shell, dialog, getWin, send, restart }) {
   let pkg = {};
   try { pkg = require('./package.json'); } catch { /* ignore */ }
   const repo = (pkg.bloop && pkg.bloop.updateRepo) || '';
@@ -100,7 +100,7 @@ module.exports = function createUpdater({ app, shell, dialog, getWin, send }) {
       const inst = await run('npm install');
       if (inst.err) return { ok: false, error: 'npm install failed:\n' + inst.out.slice(-600) };
       const again = await confirm('Updated. Restart Bloop now?', `Now on ${info.latest}.`, ['Restart', 'Later']);
-      if (again === 0) { app.relaunch(); app.exit(0); }
+      if (again === 0) restart();
       return { ok: true, updated: true, latest: info.latest };
     }
 
